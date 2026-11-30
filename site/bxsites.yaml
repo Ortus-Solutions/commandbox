@@ -1,0 +1,70 @@
+name: "CommandBox"
+description: "The CLI, package manager and embedded server for BoxLang. Install packages, start servers, run tasks and tests."
+baseURL: "https://commandbox.boxlang.io/"
+source: src
+theme:
+    name: bootstrap
+    options:
+        {
+            colorMode: dark,
+            navCollapsible: true,
+            navExpandAll: false,
+            tocPosition: sticky,
+            accentColor: "#00C853",
+            accentColorDark: "#34D399",
+        }
+    logo: "assets/commandbox-icon-full.svg"
+    favicon: "assets/favicon.png"
+search: true
+mcp: true
+nav: []
+markdown:
+    enableFootnotes: true
+    enableDefinitionLists: true
+repo:
+    url: "https://github.com/Ortus-Solutions/commandbox"
+    editUri: "edit/development/site/src/"
+social:
+    - url: "https://github.com/Ortus-Solutions/commandbox"
+      icon: github
+      label: "CommandBox on GitHub"
+    - url: "https://github.com/ortus-boxlang/BoxLang"
+      icon: github
+      label: "BoxLang on GitHub"
+    - url: "https://x.com/TryBoxLang"
+      icon: twitter
+      label: "X (Twitter)"
+    - url: "https://www.youtube.com/@OrtusSolutions"
+      icon: youtube
+      label: "YouTube"
+    - url: "https://www.linkedin.com/company/tryboxlang"
+      icon: linkedin
+      label: "LinkedIn"
+    - url: "https://www.facebook.com/tryboxlang/"
+      icon: facebook
+      label: "Facebook"
+    - url: "https://bsky.app/profile/boxlang.bsky.social"
+      icon: bluesky
+      label: "Bluesky"
+    - url: "https://www.threads.com/@ortussolutions"
+      icon: threads
+      label: "Threads"
+    - url: "https://www.ortussolutions.com/community/slack"
+      icon: slack
+      label: "Slack Community"
+    - url: "https://www.patreon.com/ortussolutions"
+      icon: patreon
+      label: "Patreon"
+footer: true
+lastUpdated: true
+pageActions: true
+imageGallery: true
+ogImage: "assets/og-image.png"
+generateOgImages: true
+
+# Reusable site facts. Change latestVersion once and every page, the hero,
+# the install steps, the FAQ and the Releases page pick it up on the next build.
+variables:
+    latestVersion: "7.0.0"
+    downloadsUrl: "https://downloads.ortussolutions.com/ortussolutions/commandbox/"
+    docsUrl: "https://commandbox.ortusbooks.com"

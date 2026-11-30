@@ -1,0 +1,81 @@
+name: Publish Site
+
+# Builds the commandbox.boxlang.io site (site/, built with bx-sites) and
+# publishes it to GitHub Pages through the gh-pages branch.
+# One-time setup: Settings > Pages > Build and deployment > Deploy from a branch >
+# gh-pages / (root), and the custom domain commandbox.boxlang.io.
+
+on:
+  push:
+    branches:
+      - development
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup BoxLang
+        uses: ortus-boxlang/setup-boxlang@1.6.0
+        with:
+          modules: bx-esapi bx-yaml bx-toml bx-markdown bx-image
+
+      - name: Install bx-sites
+        run: bx-module install bx-sites || install-bx-module bx-sites
+
+      - name: Build the site
+        working-directory: site
+        run: boxlang bxSites build
+
+      - name: Check the build output
+        working-directory: site
+        run: |
+          test -f site/index.html
+          test -f site/404.html
+          echo "Built $(find site -type f | wc -l) files"
+
+      - name: Upload the site
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site/site
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the site
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+
+      - name: Publish
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          cname: commandbox.boxlang.io

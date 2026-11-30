@@ -1,0 +1,583 @@
+<!---
+	The outer shell for the site's own homepage (`docs/index.md`'s own
+	`layout: home` frontmatter). It lives in this project's own
+	`docs/.overrides/bootstrap/` rather than in the Bootstrap theme: a page's
+	`layout: <name>` renders through `<name>.bxm` in place of `layout.bxm`
+	(ThemeRenderer.renderPage()'s `layoutHint`), and a project's
+	`.overrides/<theme>/` folder is layered over the theme it names. Unlike `blog.bxm`, this is NOT a close derivative of
+	`layout.bxm` - there's no sidebar, no TOC rail, and the header is a
+	horizontal marketing nav instead of the docs hamburger/sidebar toggle.
+	It never includes `#variables.bodyFile#` - the whole page is hardcoded
+	here, so `docs/index.md`'s own Markdown body is unused when this layout
+	renders it.
+--->
+<bx:include template="#variables.moduleAssetsDir#/icons.bxm">
+<bx:include template="#variables.moduleAssetsDir#/locale-flags.bxm">
+<bx:include template="includes/site-helpers.bxm">
+<bx:include template="includes/home-helpers.bxm">
+<bx:script>
+	// module spec section 7 - search is fully static/client-side (provider "local") by
+	// default, opt-out via bxsites.json's `search`; `searchProvider.provider` picks a
+	// different provider ("algolia"/"pagefind" built-in here, anything else left to a theme override)
+	variables.searchEnabled = ( variables.siteConfig.search ?: false ) ? true : false
+	variables.searchProviderName = lCase( trim( variables.siteConfig.searchProvider.provider ?: "local" ) )
+	variables.searchAlgolia = variables.siteConfig.searchProvider.algolia ?: {}
+
+	variables.cbVersion = trim( variables.siteConfig.variables.latestVersion ?: "" )
+	variables.cbDownloads = trim( variables.siteConfig.variables.downloadsUrl ?: "https://downloads.ortussolutions.com/ortussolutions/commandbox/" )
+	variables.cbDocs = trim( variables.siteConfig.variables.docsUrl ?: "https://commandbox.ortusbooks.com" )
+	variables.repoUrl = trim( variables.siteConfig.repo.url ?: "" )
+	// The synthetic Blog nav entry exists only in the main tree and only when the site has posts
+	// (BuildPipeline's blogNavUrl); a versioned or translated tree has no blog/ to link to.
+	variables.hasBlogPage = variables.nav.some( ( node ) => ( node.url ?: "" ) == "blog/index.html" )
+	variables.socialLinks = variables.siteConfig.social ?: []
+	variables.footerEnabled = ( variables.siteConfig.footer ?: false ) ? true : false
+	variables.navCollapsible = ( variables.siteConfig.theme.options.navCollapsible ?: false ) ? true : false
+	variables.navExpandAll = ( variables.siteConfig.theme.options.navExpandAll ?: true ) ? true : false
+	variables.tocPosition = variables.siteConfig.theme.options.tocPosition ?: "top"
+	variables.mainContentClass = variables.tocPosition == "sticky" ? "col-xl-8" : "col-xl-10"
+	variables.pageMetaPosition = variables.siteConfig.theme.options.pageMetaPosition ?: "bottom"
+	variables.breadcrumbsEnabled = ( variables.siteConfig.theme.options.breadcrumbs ?: true ) ? true : false
+	variables.faviconUrl = trim( variables.siteConfig.theme.favicon ?: "" )
+	variables.ogImageUrl = len( trim( variables.page.ogImage ?: "" ) ) ? trim( variables.page.ogImage ) : trim( variables.siteConfig.ogImage ?: "" )
+	variables.ogDescription = len( variables.page.description ?: "" ) ? variables.page.description : ( variables.siteConfig.description ?: "" )
+	variables.analyticsProvider = trim( variables.siteConfig.analytics.provider ?: "" )
+	variables.analyticsId = trim( variables.siteConfig.analytics.id ?: "" )
+	variables.mermaidEnabled = ( variables.siteConfig.mermaid ?: false ) ? true : false
+	variables.mathEnabled = ( variables.siteConfig.math ?: false ) ? true : false
+	variables.openapiEnabled = ( variables.siteConfig.openapi ?: false ) ? true : false
+	variables.pageActionsEnabled = ( variables.siteConfig.pageActions ?: false ) ? true : false
+	variables.pageActionsPosition = variables.siteConfig.theme.options.pageActionsPosition ?: "top"
+	variables.accentColor = trim( variables.siteConfig.theme.options.accentColor ?: "" )
+	variables.accentColorDark = trim( variables.siteConfig.theme.options.accentColorDark ?: "" )
+</bx:script>
+<bx:output>
+<!doctype html>
+<html lang="#encodeForHTML( variables.currentLocale.len() ? variables.currentLocale : 'en' )#" dir="#encodeForHTML( variables.currentLocaleDir )#">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>#encodeForHTML( variables.page.title )# - #encodeForHTML( variables.siteConfig.name )#</title>
+	<meta property="og:type" content="#encodeForHTML( len( trim( variables.page.ogType ?: '' ) ) ? variables.page.ogType : 'website' )#">
+	<meta property="og:site_name" content="#encodeForHTML( variables.siteConfig.name )#">
+	<meta property="og:title" content="#encodeForHTML( variables.page.title )#">
+
+	<!--- Open Graph and meta tags for SEO --->
+	#renderArticleMeta()#
+
+	<!--- Canonical URL --->
+	<bx:if len( variables.page.canonicalUrl )>
+		<link rel="canonical" href="#encodeForHTML( variables.page.canonicalUrl )#">
+	</bx:if>
+
+	<!--- Meta description and Open Graph description --->
+	<bx:if len( variables.ogDescription )>
+		<meta name="description" content="#encodeForHTML( variables.ogDescription )#">
+		<meta property="og:description" content="#encodeForHTML( variables.ogDescription )#">
+	</bx:if>
+
+	<!--- Open Graph image and Twitter card --->
+	<bx:if len( variables.ogImageUrl )>
+		<meta property="og:image" content="#resolveAssetUrl( variables.ogImageUrl )#">
+		<meta name="twitter:card" content="summary_large_image">
+	</bx:if>
+
+	<!--- Favicon --->
+	<bx:if len( variables.faviconUrl )>
+		<link rel="icon" href="#resolveAssetUrl( variables.faviconUrl )#">
+	</bx:if>
+
+	<!--- Color mode detection (before CSS, to avoid flash) --->
+	<script>
+		( function () {
+			var configuredMode = "#variables.siteConfig.theme.options.colorMode ?: 'auto'#";
+			var stored = localStorage.getItem( "bxsites-theme" );
+			var prefersDark = window.matchMedia( "(prefers-color-scheme: dark)" ).matches;
+			var wantsDark = stored ? stored === "dark" : ( configuredMode === "dark" || ( configuredMode === "auto" && prefersDark ) );
+			if ( wantsDark ) {
+				document.documentElement.setAttribute( "data-theme", "dark" );
+			}
+		} )();
+	</script>
+
+	<!--- Base CSS and theme CSS (+ the homepage-only stylesheet) --->
+	<link rel="stylesheet" href="#variables.basePath#assets/vendor/bootstrap/bootstrap.min.css">
+	<link rel="stylesheet" href="#variables.basePath#assets/vendor/highlight/github.min.css">
+	<link rel="stylesheet" href="#themeAssetUrl( 'style.css' )#">
+	<link rel="stylesheet" href="#themeAssetUrl( 'home.css' )#">
+	<link rel="stylesheet" href="#themeAssetUrl( 'commandbox.css' )#">
+
+	<!--- Extra CSS --->
+	#renderExtraCss( variables.siteConfig.extraCss ?: [] )#
+
+	<!--- Accent color overrides --->
+	<bx:if len( variables.accentColor ) or len( variables.accentColorDark )>
+		<style>
+			<!--- Light mode accent color --->
+			<bx:if len( variables.accentColor )>
+				:root {
+					--bxsites-accent: #variables.accentColor#;
+					--bxsites-link: #variables.accentColor#;
+					--bxsites-link-hover: color-mix( in srgb, #variables.accentColor# 85%, black );
+				}
+			</bx:if>
+			<!--- Dark mode accent color --->
+			<bx:if len( variables.accentColorDark )>
+				[data-theme="dark"] {
+					--bxsites-accent: #variables.accentColorDark#;
+					--bxsites-link: #variables.accentColorDark#;
+					--bxsites-link-hover: color-mix( in srgb, #variables.accentColorDark# 85%, white );
+				}
+			</bx:if>
+		</style>
+	</bx:if>
+
+	<!--- Math CSS --->
+	<bx:if variables.mathEnabled>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+	</bx:if>
+
+	<!--- OpenAPI CSS --->
+	<bx:if variables.openapiEnabled>
+		<link rel="stylesheet" href="#variables.basePath#assets/vendor/swagger-ui/swagger-ui.css">
+	</bx:if>
+
+	<!--- Google Analytics --->
+	<bx:if variables.analyticsProvider == 'google'>
+		<script async src="https://www.googletagmanager.com/gtag/js?id=#encodeForHTML( variables.analyticsId )#"></script>
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag(){dataLayer.push(arguments);}
+			gtag('js', new Date());
+			gtag('config', '#variables.analyticsId#');
+		</script>
+	</bx:if>
+
+	<!--- Local search CSS and JS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'local'>
+		<script>window.__BXSITES_BASE_PATH__ = "#variables.basePath#";</script>
+		<script>window.__BXSITES_SEARCH_NO_RESULTS__ = "#encodeForJavaScript( variables.strings.searchNoResults )#";</script>
+		<script src="#variables.basePath#assets/vendor/minisearch/minisearch.js"></script>
+		<script src="#moduleAssetUrl( 'search.js' )#" defer></script>
+	</bx:if>
+
+	<!--- Algolia search CSS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'algolia'>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@docsearch/css@3">
+	</bx:if>
+
+	<!--- Pagefind search CSS --->
+	<bx:if variables.searchEnabled and variables.searchProviderName eq 'pagefind'>
+		<link rel="stylesheet" href="#variables.basePath#pagefind/pagefind-ui.css">
+	</bx:if>
+
+	<!--- Alpine JS --->
+	<script src="#variables.basePath#assets/vendor/alpine/cdn.min.js" defer></script>
+	<script src="#themeAssetUrl( 'commandbox.js' )#" defer></script>
+</head>
+<body
+	class="bxsites-home"
+	x-data="{ dark: document.documentElement.getAttribute( 'data-theme' ) === 'dark' }"
+	x-init="$watch( 'dark', v => { document.documentElement.setAttribute( 'data-theme', v ? 'dark' : 'light' ); localStorage.setItem( 'bxsites-theme', v ? 'dark' : 'light' ) } )">
+
+	<!--- SVG gradient defs used by the brand mark / ecosystem icons --->
+	<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+		<defs>
+			<linearGradient id="bxlMarkGrad" x1="15.624" y1="250" x2="484.376" y2="250" gradientUnits="userSpaceOnUse">
+				<stop stop-color="##00DBFF"/><stop offset="1" stop-color="##00FF75"/>
+			</linearGradient>
+		</defs>
+	</svg>
+
+	<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+		<symbol id="cb-ph-check-circle" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2"/><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+		<symbol id="cb-ph-code" viewBox="0 0 256 256" fill="currentColor"><path d="M240,128l-48,40H64L16,128,64,88H192Z" opacity="0.2"/><path d="M69.12,94.15,28.5,128l40.62,33.85a8,8,0,1,1-10.24,12.29l-48-40a8,8,0,0,1,0-12.29l48-40a8,8,0,0,1,10.24,12.3Zm176,27.7-48-40a8,8,0,1,0-10.24,12.3L227.5,128l-40.62,33.85a8,8,0,1,0,10.24,12.29l48-40a8,8,0,0,0,0-12.29ZM162.73,32.48a8,8,0,0,0-10.25,4.79l-64,176a8,8,0,0,0,4.79,10.26A8.14,8.14,0,0,0,96,224a8,8,0,0,0,7.52-5.27l64-176A8,8,0,0,0,162.73,32.48Z"/></symbol>
+		<symbol id="cb-ph-cube" viewBox="0 0 256 256" fill="currentColor"><path d="M128,129.09V232a8,8,0,0,1-3.84-1l-88-48.16a8,8,0,0,1-4.16-7V80.2a8,8,0,0,1,.7-3.27Z" opacity="0.2"/><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"/></symbol>
+		<symbol id="cb-ph-download-simple" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48V208H40V48A16,16,0,0,1,56,32H200A16,16,0,0,1,216,48Z" opacity="0.2"/><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></symbol>
+		<symbol id="cb-ph-file-code" viewBox="0 0 256 256" fill="currentColor"><path d="M208,88H152V32Z" opacity="0.2"/><path d="M181.66,146.34a8,8,0,0,1,0,11.32l-24,24a8,8,0,0,1-11.32-11.32L164.69,152l-18.35-18.34a8,8,0,0,1,11.32-11.32Zm-72-24a8,8,0,0,0-11.32,0l-24,24a8,8,0,0,0,0,11.32l24,24a8,8,0,0,0,11.32-11.32L91.31,152l18.35-18.34A8,8,0,0,0,109.66,122.34ZM216,88V216a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V40A16,16,0,0,1,56,24h96a8,8,0,0,1,5.66,2.34l56,56A8,8,0,0,1,216,88Zm-56-8h28.69L160,51.31Zm40,136V96H152a8,8,0,0,1-8-8V40H56V216H200Z"/></symbol>
+		<symbol id="cb-ph-flask" viewBox="0 0 256 256" fill="currentColor"><path d="M208,216H48a8,8,0,0,1-6.86-12.12l30.48-50.8h0c13.23-2.48,32-1.41,56.37,10.92,32.25,16.33,54.75,12.91,67.5,7.65h0l19.34,32.23A8,8,0,0,1,208,216Z" opacity="0.2"/><path d="M221.69,199.77,160,96.92V40h8a8,8,0,0,0,0-16H88a8,8,0,0,0,0,16h8V96.92L34.31,199.77A16,16,0,0,0,48,224H208a16,16,0,0,0,13.72-24.23ZM110.86,103.25A7.93,7.93,0,0,0,112,99.14V40h32V99.14a7.93,7.93,0,0,0,1.14,4.11L183.36,167c-12,2.37-29.07,1.37-51.75-10.11-15.91-8.05-31.05-12.32-45.22-12.81ZM48,208l28.54-47.58c14.25-1.73,30.31,1.85,47.82,10.72,19,9.61,35,12.88,48,12.88a69.89,69.89,0,0,0,19.55-2.7L208,208Z"/></symbol>
+		<symbol id="cb-ph-git-branch" viewBox="0 0 256 256" fill="currentColor"><path d="M224,64a24,24,0,1,1-24-24A24,24,0,0,1,224,64Z" opacity="0.2"/><path d="M232,64a32,32,0,1,0-40,31v17a8,8,0,0,1-8,8H96a23.84,23.84,0,0,0-8,1.38V95a32,32,0,1,0-16,0v66a32,32,0,1,0,16,0V144a8,8,0,0,1,8-8h88a24,24,0,0,0,24-24V95A32.06,32.06,0,0,0,232,64ZM64,64A16,16,0,1,1,80,80,16,16,0,0,1,64,64ZM96,192a16,16,0,1,1-16-16A16,16,0,0,1,96,192ZM200,80a16,16,0,1,1,16-16A16,16,0,0,1,200,80Z"/></symbol>
+		<symbol id="cb-ph-globe" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2"/><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm88,104a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48ZM40,128a87.61,87.61,0,0,1,3.33-24H81.84a157.44,157.44,0,0,0,0,48H43.33A87.61,87.61,0,0,1,40,128ZM154,88H102a115.11,115.11,0,0,1,26-45A115.27,115.27,0,0,1,154,88Zm52.33,0H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM107.59,42.4A135.28,135.28,0,0,0,85.29,88H49.63A88.29,88.29,0,0,1,107.59,42.4ZM49.63,168H85.29a135.28,135.28,0,0,0,22.3,45.6A88.29,88.29,0,0,1,49.63,168Zm98.78,45.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z"/></symbol>
+		<symbol id="cb-ph-graduation-cap" viewBox="0 0 256 256" fill="currentColor"><path d="M216,113.07v53.22a8,8,0,0,1-2,5.31c-11.3,12.59-38.9,36.4-86,36.4s-74.68-23.81-86-36.4a8,8,0,0,1-2-5.31V113.07L128,160Z" opacity="0.2"/><path d="M251.76,88.94l-120-64a8,8,0,0,0-7.52,0l-120,64a8,8,0,0,0,0,14.12L32,117.87v48.42a15.91,15.91,0,0,0,4.06,10.65C49.16,191.53,78.51,216,128,216a130,130,0,0,0,48-8.76V240a8,8,0,0,0,16,0V199.51a115.63,115.63,0,0,0,27.94-22.57A15.91,15.91,0,0,0,224,166.29V117.87l27.76-14.81a8,8,0,0,0,0-14.12ZM128,200c-43.27,0-68.72-21.14-80-33.71V126.4l76.24,40.66a8,8,0,0,0,7.52,0L176,143.47v46.34C163.4,195.69,147.52,200,128,200Zm80-33.75a97.83,97.83,0,0,1-16,14.25V134.93l16-8.53ZM188,118.94l-.22-.13-56-29.87a8,8,0,0,0-7.52,14.12L171,128l-43,22.93L25,96,128,41.07,231,96Z"/></symbol>
+		<symbol id="cb-ph-handshake" viewBox="0 0 256 256" fill="currentColor"><path d="M200,152l-40,40L96,176,40,136,72.68,70.63,128,56l55.32,14.63L183.6,72H144L98.34,116.29a8,8,0,0,0,1.38,12.42C117.23,139.9,141,139.13,160,120Z" opacity="0.2"/><path d="M254.3,107.91,228.78,56.85a16,16,0,0,0-21.47-7.15L182.44,62.13,130.05,48.27a8.14,8.14,0,0,0-4.1,0L73.56,62.13,48.69,49.7a16,16,0,0,0-21.47,7.15L1.7,107.9a16,16,0,0,0,7.15,21.47l27,13.51,55.49,39.63a8.06,8.06,0,0,0,2.71,1.25l64,16a8,8,0,0,0,7.6-2.1l55.07-55.08,26.42-13.21a16,16,0,0,0,7.15-21.46Zm-54.89,33.37L165,113.72a8,8,0,0,0-10.68.61C136.51,132.27,116.66,130,104,122L147.24,80h31.81l27.21,54.41ZM41.53,64,62,74.22,36.43,125.27,16,115.06Zm116,119.13L99.42,168.61l-49.2-35.14,28-56L128,64.28l9.8,2.59-45,43.68-.08.09a16,16,0,0,0,2.72,24.81c20.56,13.13,45.37,11,64.91-5L188,152.66Zm62-57.87-25.52-51L214.47,64,240,115.06Zm-87.75,92.67a8,8,0,0,1-7.75,6.06,8.13,8.13,0,0,1-1.95-.24L80.41,213.33a7.89,7.89,0,0,1-2.71-1.25L51.35,193.26a8,8,0,0,1,9.3-13l25.11,17.94L126,208.24A8,8,0,0,1,131.82,217.94Z"/></symbol>
+		<symbol id="cb-ph-hard-drives" viewBox="0 0 256 256" fill="currentColor"><path d="M216,152v48a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V152a8,8,0,0,1,8-8H208A8,8,0,0,1,216,152ZM208,48H48a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8H208a8,8,0,0,0,8-8V56A8,8,0,0,0,208,48Z" opacity="0.2"/><path d="M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z"/></symbol>
+		<symbol id="cb-ph-headset" viewBox="0 0 256 256" fill="currentColor"><path d="M80,144v40a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V128H64A16,16,0,0,1,80,144Zm112-16a16,16,0,0,0-16,16v40a16,16,0,0,0,16,16h32V128Z" opacity="0.2"/><path d="M201.89,54.66A104.08,104.08,0,0,0,24,128v56a24,24,0,0,0,24,24H64a24,24,0,0,0,24-24V144a24,24,0,0,0-24-24H40.36A88.12,88.12,0,0,1,190.54,65.93,87.39,87.39,0,0,1,215.65,120H192a24,24,0,0,0-24,24v40a24,24,0,0,0,24,24h24a24,24,0,0,1-24,24H136a8,8,0,0,0,0,16h56a40,40,0,0,0,40-40V128A103.41,103.41,0,0,0,201.89,54.66ZM64,136a8,8,0,0,1,8,8v40a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V136Zm128,56a8,8,0,0,1-8-8V144a8,8,0,0,1,8-8h24v56Z"/></symbol>
+		<symbol id="cb-ph-image" viewBox="0 0 256 256" fill="currentColor"><path d="M224,56V178.06l-39.72-39.72a8,8,0,0,0-11.31,0L147.31,164,97.66,114.34a8,8,0,0,0-11.32,0L32,168.69V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z" opacity="0.2"/><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,16V158.75l-26.07-26.06a16,16,0,0,0-22.63,0l-20,20-44-44a16,16,0,0,0-22.62,0L40,149.37V56ZM40,172l52-52,80,80H40Zm176,28H194.63l-36-36,20-20L216,181.38V200ZM144,100a12,12,0,1,1,12,12A12,12,0,0,1,144,100Z"/></symbol>
+		<symbol id="cb-ph-lightning" viewBox="0 0 256 256" fill="currentColor"><path d="M96,240l16-80L48,136,160,16,144,96l64,24Z" opacity="0.2"/><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"/></symbol>
+		<symbol id="cb-ph-list-checks" viewBox="0 0 256 256" fill="currentColor"><path d="M216,64V192H128V64Z" opacity="0.2"/><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"/></symbol>
+		<symbol id="cb-ph-package" viewBox="0 0 256 256" fill="currentColor"><path d="M128,129.09V232a8,8,0,0,1-3.84-1l-88-48.18a8,8,0,0,1-4.16-7V80.18a8,8,0,0,1,.7-3.25Z" opacity="0.2"/><path d="M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32l80.34,44-29.77,16.3-80.35-44ZM128,120,47.66,76l33.9-18.56,80.34,44ZM40,90l80,43.78v85.79L40,175.82Zm176,85.78h0l-80,43.79V133.82l32-17.51V152a8,8,0,0,0,16,0V107.55L216,90v85.77Z"/></symbol>
+		<symbol id="cb-ph-planet" viewBox="0 0 256 256" fill="currentColor"><path d="M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z" opacity="0.2"/><path d="M245.11,60.68c-7.65-13.19-27.84-16.16-58.5-8.66A95.93,95.93,0,0,0,32,128a98,98,0,0,0,.78,12.31C5.09,169,5.49,186,10.9,195.32,16,204.16,26.64,208,40.64,208a124.11,124.11,0,0,0,28.79-4A95.93,95.93,0,0,0,224,128a97.08,97.08,0,0,0-.77-12.25c12.5-13,20.82-25.35,23.65-35.92C248.83,72.51,248.24,66.07,245.11,60.68ZM128,48a80.11,80.11,0,0,1,78,62.2c-17.06,16.06-40.15,32.53-62.07,45.13C116.38,171.14,92.48,181,73.42,186.4A79.94,79.94,0,0,1,128,48ZM24.74,187.29c-1.46-2.51-.65-7.24,2.22-13a79.05,79.05,0,0,1,10.29-15.05,96,96,0,0,0,18,31.32C38,193.46,27.24,191.61,24.74,187.29ZM128,208a79.45,79.45,0,0,1-38.56-9.94,370,370,0,0,0,62.43-28.86c21.58-12.39,40.68-25.82,56.07-39.08A80.07,80.07,0,0,1,128,208ZM231.42,75.69c-1.7,6.31-6.19,13.53-12.63,21.13a95.69,95.69,0,0,0-18-31.35c14.21-2.35,27.37-2.17,30.5,3.24C232.19,70.28,232.24,72.63,231.42,75.69Z"/></symbol>
+		<symbol id="cb-ph-play-circle" viewBox="0 0 256 256" fill="currentColor"><path d="M128,32a96,96,0,1,0,96,96A96,96,0,0,0,128,32ZM108,168V88l64,40Z" opacity="0.2"/><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm48.24-94.78-64-40A8,8,0,0,0,100,88v80a8,8,0,0,0,12.24,6.78l64-40a8,8,0,0,0,0-13.56ZM116,153.57V102.43L156.91,128Z"/></symbol>
+		<symbol id="cb-ph-puzzle-piece" viewBox="0 0 256 256" fill="currentColor"><path d="M204,168a28,28,0,0,0,12-2.69V208a8,8,0,0,1-8,8H64a8,8,0,0,1-8-8V165.31a28,28,0,1,1,0-50.62V72a8,8,0,0,1,8-8h46.69a28,28,0,1,1,50.61,0H208a8,8,0,0,1,8,8v42.69A28,28,0,1,0,204,168Z" opacity="0.2"/><path d="M220.27,158.54a8,8,0,0,0-7.7-.46,20,20,0,1,1,0-36.16A8,8,0,0,0,224,114.69V72a16,16,0,0,0-16-16H171.78a35.36,35.36,0,0,0,.22-4,36.15,36.15,0,0,0-11.36-26.25,36,36,0,0,0-60.55,23.63,36.56,36.56,0,0,0,.14,6.62H64A16,16,0,0,0,48,72v32.22a35.36,35.36,0,0,0-4-.22,36.12,36.12,0,0,0-26.24,11.36,35.7,35.7,0,0,0-9.69,27,36.08,36.08,0,0,0,33.31,33.6,36.56,36.56,0,0,0,6.62-.14V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V165.31A8,8,0,0,0,220.27,158.54ZM208,208H64V165.31a8,8,0,0,0-11.43-7.23,20,20,0,1,1,0-36.16A8,8,0,0,0,64,114.69V72h46.69a8,8,0,0,0,7.23-11.43,20,20,0,1,1,36.16,0A8,8,0,0,0,161.31,72H208v32.23a35.68,35.68,0,0,0-6.62-.14A36,36,0,0,0,204,176a35.36,35.36,0,0,0,4-.22Z"/></symbol>
+		<symbol id="cb-ph-question" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2"/><path d="M140,180a12,12,0,1,1-12-12A12,12,0,0,1,140,180ZM128,72c-22.06,0-40,16.15-40,36v4a8,8,0,0,0,16,0v-4c0-11,10.77-20,24-20s24,9,24,20-10.77,20-24,20a8,8,0,0,0-8,8v8a8,8,0,0,0,16,0v-.72c18.24-3.35,32-17.9,32-35.28C168,88.15,150.06,72,128,72Zm104,56A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+		<symbol id="cb-ph-rocket-launch" viewBox="0 0 256 256" fill="currentColor"><path d="M184,120v61.65a8,8,0,0,1-2.34,5.65l-34.35,34.35a8,8,0,0,1-13.57-4.53L128,176ZM136,72H74.35a8,8,0,0,0-5.65,2.34L34.35,108.69a8,8,0,0,0,4.53,13.57L80,128ZM40,216c37.65,0,50.69-19.69,54.56-28.18L68.18,161.44C59.69,165.31,40,178.35,40,216Z" opacity="0.2"/><path d="M223.85,47.12a16,16,0,0,0-15-15c-12.58-.75-44.73.4-71.41,27.07L132.69,64H74.36A15.91,15.91,0,0,0,63,68.68L28.7,103a16,16,0,0,0,9.07,27.16l38.47,5.37,44.21,44.21,5.37,38.49a15.94,15.94,0,0,0,10.78,12.92,16.11,16.11,0,0,0,5.1.83A15.91,15.91,0,0,0,153,227.3L187.32,193A15.91,15.91,0,0,0,192,181.64V123.31l4.77-4.77C223.45,91.86,224.6,59.71,223.85,47.12ZM74.36,80h42.33L77.16,119.52,40,114.34Zm74.41-9.45a76.65,76.65,0,0,1,59.11-22.47,76.46,76.46,0,0,1-22.42,59.16L128,164.68,91.32,128ZM176,181.64,141.67,216l-5.19-37.17L176,139.31Zm-74.16,9.5C97.34,201,82.29,224,40,224a8,8,0,0,1-8-8c0-42.29,23-57.34,32.86-61.85a8,8,0,0,1,6.64,14.56c-6.43,2.93-20.62,12.36-23.12,38.91,26.55-2.5,36-16.69,38.91-23.12a8,8,0,1,1,14.56,6.64Z"/></symbol>
+		<symbol id="cb-ph-shield-check" viewBox="0 0 256 256" fill="currentColor"><path d="M216,56v56c0,96-88,120-88,120S40,208,40,112V56a8,8,0,0,1,8-8H208A8,8,0,0,1,216,56Z" opacity="0.2"/><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></symbol>
+		<symbol id="cb-ph-sliders-horizontal" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a24,24,0,1,1-24-24A24,24,0,0,1,128,80Zm40,72a24,24,0,1,0,24,24A24,24,0,0,0,168,152Z" opacity="0.2"/><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></symbol>
+		<symbol id="cb-ph-squares-four" viewBox="0 0 256 256" fill="currentColor"><path d="M112,56v48a8,8,0,0,1-8,8H56a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h48A8,8,0,0,1,112,56Zm88-8H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V56A8,8,0,0,0,200,48Zm-96,96H56a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,104,144Zm96,0H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,200,144Z" opacity="0.2"/><path d="M200,136H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48ZM104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Z"/></symbol>
+		<symbol id="cb-ph-tag" viewBox="0 0 256 256" fill="currentColor"><path d="M237.66,153,153,237.66a8,8,0,0,1-11.31,0L42.34,138.34A8,8,0,0,1,40,132.69V40h92.69a8,8,0,0,1,5.65,2.34l99.32,99.32A8,8,0,0,1,237.66,153Z" opacity="0.2"/><path d="M243.31,136,144,36.69A15.86,15.86,0,0,0,132.69,32H40a8,8,0,0,0-8,8v92.69A15.86,15.86,0,0,0,36.69,144L136,243.31a16,16,0,0,0,22.63,0l84.68-84.68a16,16,0,0,0,0-22.63Zm-96,96L48,132.69V48h84.69L232,147.31ZM96,84A12,12,0,1,1,84,72,12,12,0,0,1,96,84Z"/></symbol>
+		<symbol id="cb-ph-terminal-window" viewBox="0 0 256 256" fill="currentColor"><path d="M224,56V200a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z" opacity="0.2"/><path d="M128,128a8,8,0,0,1-3,6.25l-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32A8,8,0,0,1,128,128Zm48,24H136a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm56-96V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Z"/></symbol>
+		<symbol id="cb-ph-train" viewBox="0 0 256 256" fill="currentColor"><path d="M208,72v56H48V72Z" opacity="0.2"/><path d="M184,24H72A32,32,0,0,0,40,56V184a32,32,0,0,0,32,32h8L65.6,235.2a8,8,0,1,0,12.8,9.6L100,216h56l21.6,28.8a8,8,0,1,0,12.8-9.6L176,216h8a32,32,0,0,0,32-32V56A32,32,0,0,0,184,24ZM56,120V80h64v40Zm80-40h64v40H136ZM72,40H184a16,16,0,0,1,16,16v8H56V56A16,16,0,0,1,72,40ZM184,200H72a16,16,0,0,1-16-16V136H200v48A16,16,0,0,1,184,200ZM96,172a12,12,0,1,1-12-12A12,12,0,0,1,96,172Zm88,0a12,12,0,1,1-12-12A12,12,0,0,1,184,172Z"/></symbol>
+		<symbol id="cb-ph-tree-structure" viewBox="0 0 256 256" fill="currentColor"><path d="M64,112v32a8,8,0,0,1-8,8H24a8,8,0,0,1-8-8V112a8,8,0,0,1,8-8H56A8,8,0,0,1,64,112ZM208,40H160a8,8,0,0,0-8,8V96a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V48A8,8,0,0,0,208,40Zm0,112H160a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V160A8,8,0,0,0,208,152Z" opacity="0.2"/><path d="M160,112h48a16,16,0,0,0,16-16V48a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16V64H128a24,24,0,0,0-24,24v32H72v-8A16,16,0,0,0,56,96H24A16,16,0,0,0,8,112v32a16,16,0,0,0,16,16H56a16,16,0,0,0,16-16v-8h32v32a24,24,0,0,0,24,24h16v16a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V160a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16v16H128a8,8,0,0,1-8-8V88a8,8,0,0,1,8-8h16V96A16,16,0,0,0,160,112ZM56,144H24V112H56v32Zm104,16h48v48H160Zm0-112h48V96H160Z"/></symbol>
+		<symbol id="cb-ph-wrench" viewBox="0 0 256 256" fill="currentColor"><path d="M224,96a64,64,0,0,1-94.94,56L73,217A24,24,0,0,1,39,183L104,126.94a64,64,0,0,1,80-90.29L144,80l5.66,26.34L176,112l43.35-40A63.8,63.8,0,0,1,224,96Z" opacity="0.2"/><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0,88,96,72.34,72.34,0,0,0,94,124.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0,226.76,69ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"/></symbol>
+		<symbol id="cb-i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></symbol>
+		<symbol id="cb-i-pause" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
+	</svg>
+
+	<!--- Header: horizontal marketing nav (no sidebar toggle here) --->
+	<header class="bxh-nav">
+		<div class="bxh-wrap bxh-navrow">
+			<!--- Brand mark --->
+			<a class="bxh-brand" href="#variables.basePath#">#renderBrandMark()#</a>
+			<!--- Marketing nav links --->
+			<nav class="bxh-navlinks">
+				<a href="#variables.basePath#get-started/">Get started</a>
+				<a href="#variables.basePath#course/">Course</a>
+				<a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">Docs &nearr;</a>
+				<a href="https://www.forgebox.io" target="_blank" rel="noopener noreferrer">ForgeBox &nearr;</a>
+				<a href="#variables.basePath#releases/">Releases</a>
+				<a href="#variables.basePath#index.html##support">Support</a>
+			</nav>
+			<div class="bxh-navcta">
+				<!--- Search --->
+				<div class="bxh-search">
+					<bx:if variables.searchEnabled>
+						<bx:include template="#variables.themeDir#/search.bxm">
+					</bx:if>
+				</div>
+				<div class="bxh-nav-utils">
+					<!--- Locale dropdown --->
+					<bx:if variables.locales.len() gt 1>
+						#renderLocaleDropdown( variables.locales, variables.currentLocale )#
+					</bx:if>
+					<!--- Theme toggle --->
+					<button type="button" class="bxh-theme-toggle" @click="dark = !dark" aria-label="#encodeForHTML( variables.strings.toggleDarkMode )#">
+						<span x-show="!dark">#bxsitesIcon( "moon" )#</span>
+						<span x-show="dark" x-cloak>#bxsitesIcon( "sun" )#</span>
+					</button>
+				</div>
+				<!--- Repo CTA (Star on GitHub) --->
+				<bx:if len( variables.repoUrl )>
+					<a
+						class="bxh-btn bxh-btn-ghost bxh-btn-sm"
+						href="#bxsitesUrlAttr( variables.repoUrl )#"
+						target="_blank"
+						rel="noopener noreferrer">
+						#bxsitesIcon( "github" )# <span class="bxh-star-label">Star</span>
+					</a>
+				</bx:if>
+			</div>
+		</div>
+	</header>
+
+	<!--- Hero --->
+	<main class="bxh-wrap bxh-hero">
+		<div class="bxh-hero-grid">
+			<div>
+				<div class="cb-pills"><a class="cb-pill" href="#variables.basePath#releases/">Latest v#encodeForHTML( variables.cbVersion )#</a></div>
+				<h1>The CLI for <span class="grad cb-rot" id="cb-rot">tests.</span><span class="cb-cur"></span></h1>
+				<p class="lead">CommandBox installs your dependencies, runs your servers, scaffolds your apps and tests your code. Built on BoxLang, and added to any BoxLang install with one command.</p>
+				<div class="cb-install" id="cb-inst">
+					<div class="tabs"><button class="on" data-c="bx-module install bx-cli">Install</button><button data-c="box version">Verify</button><button data-c="box help">Explore</button></div>
+					<div class="cmd"><span class="pr">$</span><code id="cb-icmd">bx-module install bx-cli</code><button class="cb-copy" id="cb-icopy">Copy</button></div>
+				</div>
+				<p class="cb-needs">Needs BoxLang first. <a href="#variables.basePath#get-started/">Install BoxLang in one line</a> or visit <a href="https://boxlang.io" target="_blank" rel="noopener noreferrer">boxlang.io &nearr;</a></p>
+				<div class="hero-actions" style="margin-top:20px">
+					<a class="bxh-btn bxh-btn-primary" href="#variables.basePath#get-started/">Get started &rarr;</a>
+					<a class="bxh-btn bxh-btn-ghost" href="#variables.basePath#course/">Take the course</a>
+				</div>
+			</div>
+			<div class="cb-win">
+				<div class="cb-bar"><div class="cb-dots"><i></i><i></i><i></i></div><div class="ft"><span>~/my-app</span></div></div>
+				<div class="cb-term" id="cb-term" aria-live="off"></div>
+			</div>
+		</div>
+	</main>
+
+	<!--- Stat strip with logos --->
+	<div class="bxh-wrap">
+		<div class="cb-stats cb-rv">
+			<div><img src="#variables.basePath#assets/home/ecosystem/boxlang.svg" alt="" width="40" height="40"><div><b class="grad">BoxLang</b><span>Built on the native BoxLang runtime</span></div></div>
+			<div><img src="#variables.basePath#assets/home/ecosystem/commandbox.svg" alt="" width="40" height="40"><div><b>bx-cli</b><span>Add it with one module command</span></div></div>
+			<div><img src="#variables.basePath#assets/home/ecosystem/forgebox.svg" alt="" width="40" height="40"><div><b>ForgeBox</b><span>The registry behind <code class="cb-c">box install</code></span></div></div>
+			<div><span class="ic"><svg class="cb-ph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h11v5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5zM16 10h2a2.5 2.5 0 0 1 0 5h-2M8 3c0 1.5 1.5 1.5 1.5 3M12 3c0 1.5 1.5 1.5 1.5 3"/></svg></span><div><b>Java 21+</b><span>One JVM, every OS</span></div></div>
+		</div>
+	</div>
+
+	<!--- The pair: diagram + command explorer --->
+	<section class="cb-sec">
+		<div class="bxh-wrap">
+			<div class="cb-head c cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-tree-structure"/></svg>The pair</span><h2>The runtime and its <span class="grad">toolbox</span>.</h2><p>BoxLang runs your code. CommandBox manages everything around it: your packages, your servers, your tasks and your tests. Start BoxLang, any CFML engine or any Java WAR from the same command line.</p></div>
+			<div class="cb-diagram cb-rv">
+				<svg viewBox="0 0 960 400" role="img" aria-label="CommandBox pulls packages from ForgeBox, then starts BoxLang, any CFML engine or any Java WAR, and runs tests, all on the BoxLang runtime">
+					<text class="dlab" x="30" y="30">REGISTRY</text><text class="dlab" x="340" y="30">COMMANDBOX (bx-cli)</text><text class="dlab" x="710" y="30">SERVERS AND TESTS</text>
+					<g class="dn hot2"><rect x="30" y="70" width="210" height="74" rx="14"/><image href="#variables.basePath#assets/home/ecosystem/forgebox.svg" x="46" y="87" width="40" height="40"/><text x="100" y="104">ForgeBox</text><text class="sub" x="100" y="126">registry</text></g>
+					<g class="dn hot"><rect x="340" y="150" width="290" height="96" rx="16"/><image href="#variables.basePath#assets/home/ecosystem/commandbox.svg" x="358" y="178" width="40" height="40"/><text x="412" y="194">box</text><text class="sub" x="412" y="218">install &middot; server &middot; task &middot; test</text></g>
+					<g class="dn"><rect x="710" y="52" width="220" height="62" rx="14"/><image href="#variables.basePath#assets/home/ecosystem/boxlang.svg" x="726" y="63" width="40" height="40"/><text x="780" y="79">BoxLang server</text><text class="sub" x="780" y="101">box server start</text></g>
+					<g class="dn"><rect x="710" y="128" width="220" height="62" rx="14"/><svg x="726" y="139" width="40" height="40" viewBox="0 0 256 256" style="color:var(--brand2)"><use href="##cb-ph-hard-drives"/></svg><text x="780" y="155">CFML server</text><text class="sub" x="780" y="177">any CFML engine</text></g>
+					<g class="dn"><rect x="710" y="204" width="220" height="62" rx="14"/><svg x="726" y="215" width="40" height="40" viewBox="0 0 256 256" style="color:var(--brand2)"><use href="##cb-ph-package"/></svg><text x="780" y="231">Java server</text><text class="sub" x="780" y="253">any Java WAR</text></g>
+					<g class="dn"><rect x="710" y="280" width="220" height="62" rx="14"/><image href="#variables.basePath#assets/home/ecosystem/testbox.svg" x="726" y="291" width="40" height="40"/><text x="780" y="307">TestBox</text><text class="sub" x="780" y="329">box testbox run</text></g>
+					<g class="dn hot"><rect x="30" y="300" width="600" height="64" rx="14"/><image href="#variables.basePath#assets/home/ecosystem/boxlang.svg" x="46" y="312" width="40" height="40"/><text x="100" y="328">BoxLang runtime</text><text class="sub" x="100" y="348">CommandBox itself runs on this</text></g>
+					<path id="cba" class="dp hot" d="M240 107 C290 107 290 198 340 198"/>
+					<path id="cbb" class="dp hot" d="M630 185 C670 185 670 83 710 83"/>
+					<path id="cbc" class="dp hot" d="M630 195 C670 195 670 159 710 159"/>
+					<path id="cbe" class="dp hot" d="M630 205 C670 205 670 235 710 235"/>
+					<path id="cbf" class="dp hot" d="M630 215 C670 215 670 311 710 311"/>
+					<path id="cbd" class="dp" d="M485 246 L485 300"/>
+					<circle class="dd c2" r="5"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="##cba"/></animateMotion></circle>
+					<circle class="dd" r="5"><animateMotion dur="2.6s" begin="1.1s" repeatCount="indefinite"><mpath href="##cbb"/></animateMotion></circle>
+					<circle class="dd" r="5"><animateMotion dur="2.8s" begin=".4s" repeatCount="indefinite"><mpath href="##cbc"/></animateMotion></circle>
+					<circle class="dd" r="5"><animateMotion dur="3s" begin="1.5s" repeatCount="indefinite"><mpath href="##cbe"/></animateMotion></circle>
+					<circle class="dd" r="5"><animateMotion dur="3.2s" begin=".8s" repeatCount="indefinite"><mpath href="##cbf"/></animateMotion></circle>
+				</svg>
+			</div>
+			<div class="cb-rv" style="margin-top:30px">
+				<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3 style="font-size:1.3rem;margin:0">Try the commands</h3><div class="cb-tabbar" id="cb-cgroups"></div></div>
+				<div class="cb-cmdx"><div class="cb-cmdlist" id="cb-clist"></div>
+					<div class="cb-win"><div class="cb-bar"><div class="cb-dots"><i></i><i></i><i></i></div><div class="ft"><span>~/my-app</span></div><button class="cp" id="cb-ccopy">Copy</button></div><div class="cb-term" id="cb-cterm" style="min-height:230px"></div></div></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- Watch it run --->
+	<section class="cb-sec alt">
+		<div class="bxh-wrap">
+			<div class="cb-head cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-play-circle"/></svg>Watch it run</span><h2>Real sessions, start to finish.</h2><p>Short terminal recordings of the commands people use every day. Pause, scrub and copy along.</p></div>
+			<div class="cb-rv">
+				<div class="cb-tabbar cb-rec-tabs" id="cb-rtabs"></div>
+				<div class="cb-win"><div class="cb-bar"><div class="cb-dots"><i></i><i></i><i></i></div><div class="ft"><span id="cb-rtitle">recording</span></div></div>
+					<div class="cb-term" id="cb-rterm" style="min-height:250px"></div>
+					<div class="cb-pbar"><button id="cb-rplay" aria-label="Play or pause"><svg class="cb-ph" id="cb-rico" style="width:18px;height:18px"><use href="##cb-i-pause"/></svg></button><input id="cb-rseek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span id="cb-rtime">0:00</span></div></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- Everything included --->
+	<section class="cb-sec">
+		<div class="bxh-wrap">
+			<div class="cb-head cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-squares-four"/></svg>Everything included</span><h2>One CLI for the whole workflow.</h2><p>Every command in the same shell, with the same flags and the same tab completion.</p></div>
+			<div class="cb-grid4">
+				<div class="cb-card cb-rv"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-package"/></svg></div><h3>Package manager</h3><p><code class="cb-c">box install</code> from ForgeBox, Git, URLs or folders.</p></div>
+				<div class="cb-card cb-span2 cb-rv" style="--d:.06s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-hard-drives"/></svg></div><h3>Embedded servers</h3><p><code class="cb-c">box server start</code>. One command, any kind of server.</p>
+					<div class="cb-chips"><span><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-cube"/></svg>BoxLang server</span><span><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-hard-drives"/></svg>CFML server (Adobe, Lucee)</span><span><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-package"/></svg>Java server (any WAR)</span><span><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-globe"/></svg>Web server</span></div></div>
+				<div class="cb-card cb-rv" style="--d:.12s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-terminal-window"/></svg></div><h3>Shell and REPL</h3><p>Tab completion, history and a live BoxLang REPL.</p></div>
+				<div class="cb-card cb-rv"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-flask"/></svg></div><h3>TestBox runner</h3><p>Run specs from the CLI, with watchers and reporters.</p></div>
+				<div class="cb-card cb-rv" style="--d:.06s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-list-checks"/></svg></div><h3>Tasks and scripts</h3><p>Automate builds with tasks written in BoxLang.</p></div>
+				<div class="cb-card cb-rv" style="--d:.12s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-sliders-horizontal"/></svg></div><h3>Config as files</h3><p><code class="cb-c">box.json</code> and <code class="cb-c">server.json</code> in version control.</p></div>
+				<div class="cb-card cb-rv" style="--d:.18s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-puzzle-piece"/></svg></div><h3>Extensible</h3><p>Add commands and modules. It is BoxLang all the way down.</p></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- CLI modules --->
+	<section class="cb-sec alt">
+		<div class="bxh-wrap">
+			<div class="cb-head cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-puzzle-piece"/></svg>Extend it</span><h2>CLI modules built on CommandBox.</h2><p>CommandBox is the base. These modules add commands for the tools you build with. Paste a command into the CommandBox shell.</p></div>
+			<div class="cb-grid4">
+				<div class="cb-card cb-rv" style="--d:0.00s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/coldbox.svg" alt="" width="40" height="40"><h3>ColdBox CLI</h3><p>The official CLI for the ColdBox Framework.</p><div class="cb-cpy"><code>install coldbox-cli</code><button class="cb-copy cb-cpb" data-cp="install coldbox-cli" aria-label="Copy install command for ColdBox CLI">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.05s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/boxlang.svg" alt="" width="40" height="40"><h3>BoxLang CLI</h3><p>CommandBox BoxLang CLI tools.</p><div class="cb-cpy"><code>install commandbox-boxlang</code><button class="cb-copy cb-cpb" data-cp="install commandbox-boxlang" aria-label="Copy install command for BoxLang CLI">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.10s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/testbox.svg" alt="" width="40" height="40"><h3>TestBox CLI</h3><p>Run, report on and generate tests.</p><div class="cb-cpy"><code>install testbox-cli</code><button class="cb-copy cb-cpb" data-cp="install testbox-cli" aria-label="Copy install command for TestBox CLI">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.15s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/contentbox.svg" alt="" width="40" height="40"><h3>ContentBox CLI</h3><p>The official CLI for the ContentBox modular CMS.</p><div class="cb-cpy"><code>install contentbox-cli</code><button class="cb-copy cb-cpb" data-cp="install contentbox-cli" aria-label="Copy install command for ContentBox CLI">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.00s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/cfmigrations.svg" alt="" width="40" height="40"><h3>Database Migrations</h3><p>Run your cfmigrations from CommandBox.</p><div class="cb-cpy"><code>install commandbox-migrations</code><button class="cb-copy cb-cpb" data-cp="install commandbox-migrations" aria-label="Copy install command for Database Migrations">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.05s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-sliders-horizontal"/></svg></div><h3>CFConfig</h3><p>Import, export, transfer and manage CF engine configuration. <a href="https://cfconfig.ortusbooks.com/" target="_blank" rel="noopener noreferrer">Docs &nearr;</a></p><div class="cb-cpy"><code>install commandbox-cfconfig</code><button class="cb-copy cb-cpb" data-cp="install commandbox-cfconfig" aria-label="Copy install command for CFConfig">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.10s"><img class="logo" src="#variables.basePath#assets/home/ecosystem/docbox.svg" alt="" width="40" height="40"><h3>DocBox</h3><p>Generate API docs from the command line via DocBox.</p><div class="cb-cpy"><code>install commandbox-docbox</code><button class="cb-copy cb-cpb" data-cp="install commandbox-docbox" aria-label="Copy install command for DocBox">Copy</button></div></div>
+				<div class="cb-card cb-rv" style="--d:0.15s"><div class="ic"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-train"/></svg></div><h3>Bullet Train</h3><p>A zsh-inspired prompt customizer for CommandBox.</p><div class="cb-cpy"><code>install commandbox-bullet-train</code><button class="cb-copy cb-cpb" data-cp="install commandbox-bullet-train" aria-label="Copy install command for Bullet Train">Copy</button></div></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- Project declared --->
+	<section class="cb-sec">
+		<div class="bxh-wrap cb-split">
+			<div class="cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-file-code"/></svg>Your project, declared</span><h2 style="font-size:clamp(1.8rem,3.2vw,2.4rem);font-weight:800;margin:12px 0;letter-spacing:-.02em">Two small files describe everything.</h2><p style="color:var(--muted)">Dependencies live in <code class="cb-c">box.json</code>. Server settings live in <code class="cb-c">server.json</code>. Commit them and anyone can run <code class="cb-c">box install</code> to match your setup.</p></div>
+			<div class="cb-rv"><div class="cb-ctabs" id="cb-ct"><button class="on" data-t="0">box.json</button><button data-t="1">server.json</button><button data-t="2">tasks/Build.bx</button></div>
+				<div class="cb-win"><pre id="cb-cpre"></pre></div></div>
+		</div>
+	</section>
+
+	<!--- Built on BoxLang --->
+	<section class="cb-sec alt">
+		<div class="bxh-wrap">
+			<div class="cb-head cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-cube"/></svg>Built on BoxLang</span><h2>One command to add. <span class="grad">One to upgrade.</span></h2><p>CommandBox is a BoxLang module, so it installs and updates the same way as every other module.</p></div>
+			<div class="cb-three">
+				<div class="cb-card cb-rv"><h3><span class="cb-pulse"></span>Install</h3><p>With BoxLang installed, run <code class="cb-c">bx-module install bx-cli</code> and the <code class="cb-c">box</code> command is ready.</p></div>
+				<div class="cb-card cb-rv" style="--d:.1s"><h3><span class="cb-pulse"></span>Upgrade</h3><p>Stay current with <code class="cb-c">bx-module update bx-cli</code>. Pin a version when you need to.</p></div>
+				<div class="cb-card cb-rv" style="--d:.2s"><h3><span class="cb-pulse"></span>Written in BoxLang</h3><p>Commands, tasks and extensions are BoxLang code, so everything you know applies.</p></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- ForgeBox --->
+	<section class="cb-sec">
+		<div class="bxh-wrap cb-split">
+			<div class="cb-rv"><span class="eyebrow"><img src="#variables.basePath#assets/home/ecosystem/forgebox.svg" alt="" width="22" height="22" style="vertical-align:-5px">ForgeBox</span><h2 style="font-size:clamp(1.8rem,3.2vw,2.4rem);font-weight:800;margin:12px 0;letter-spacing:-.02em">Every package, one registry.</h2><p style="color:var(--muted)">ForgeBox is where BoxLang and CFML packages live. <code class="cb-c">box install</code> pulls from it by default, and <code class="cb-c">box publish</code> puts yours there.</p><div class="hero-actions" style="margin-top:18px"><a class="bxh-btn bxh-btn-primary" href="https://www.forgebox.io" target="_blank" rel="noopener noreferrer">Browse ForgeBox &nearr;</a></div></div>
+			<div class="cb-fbpk cb-rv" style="--d:.1s">
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/coldbox.svg" alt="" width="32" height="32"><div><b>coldbox</b><small>MVC framework</small></div></div><div class="cb-cpy"><code>box install coldbox</code></div></div>
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/testbox.svg" alt="" width="32" height="32"><div><b>testbox</b><small>Testing framework</small></div></div><div class="cb-cpy"><code>box install testbox</code></div></div>
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/cbsecurity.svg" alt="" width="32" height="32"><div><b>cbsecurity</b><small>Security module</small></div></div><div class="cb-cpy"><code>box install cbsecurity</code></div></div>
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/cbvalidation.svg" alt="" width="32" height="32"><div><b>cbvalidation</b><small>Validation module</small></div></div><div class="cb-cpy"><code>box install cbvalidation</code></div></div>
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/qb.svg" alt="" width="32" height="32"><div><b>qb</b><small>Query builder</small></div></div><div class="cb-cpy"><code>box install qb</code></div></div>
+				<div class="cb-card"><div class="row"><img src="#variables.basePath#assets/home/ecosystem/cbwire.svg" alt="" width="32" height="32"><div><b>cbwire</b><small>Reactive components</small></div></div><div class="cb-cpy"><code>box install cbwire</code></div></div>
+			</div>
+		</div>
+	</section>
+
+	<!--- Course teaser --->
+	<section class="cb-sec alt">
+		<div class="bxh-wrap">
+			<div class="cb-course cb-rv"><div class="cb-split">
+				<div><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-graduation-cap"/></svg>Free course</span><h2 style="font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800;margin:10px 0;letter-spacing:-.02em">15 lessons from first command to CI.</h2><p style="color:var(--muted)">Basics, package management, servers, automation and shipping. Runnable examples and a recap in every lesson.</p><div class="hero-actions" style="margin-top:18px"><a class="bxh-btn bxh-btn-primary" href="#variables.basePath#course/">Start lesson 1 &rarr;</a></div></div>
+				<div><div class="cb-progress"><i style="width:27%"></i></div>
+					<ul class="cb-lessons">
+						<li><span class="cb-chk done">&check;</span>Install and verify</li><li><span class="cb-chk done">&check;</span>The shell and REPL</li><li><span class="cb-chk done">&check;</span>Your first box.json</li><li><span class="cb-chk done">&check;</span>Installing packages</li><li><span class="cb-chk"></span>Versions and semver</li>
+					</ul></div>
+			</div></div>
+		</div>
+	</section>
+
+	<!--- Professional open source and support --->
+	<section class="cb-sec" id="support" style="scroll-margin-top:70px">
+		<div class="bxh-wrap">
+			<div class="cb-head c cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-handshake"/></svg>Professional open source</span><h2>Free and open source. <span class="grad">Professional when you need it.</span></h2><p>CommandBox is free under Apache 2.0. The professional version, CommandBox Pro, adds server features for teams running BoxLang in production, with support from the people who build it.</p></div>
+			<div class="cb-pro2">
+				<div class="cb-pcard cb-rv">
+					<span class="cb-ptag">Free and open source</span><h3>CommandBox</h3><p style="color:var(--muted);font-size:.9rem;margin:0">Apache 2.0. Everything you need to build, run and ship.</p>
+					<ul class="cb-ck">
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Package management with ForgeBox</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Embedded servlet engine and web server</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>JRE and JDK auto-management</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Portable <code class="cb-c">server.json</code></span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Every CLI module</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Community help on Slack and the forums</span></li>
+					</ul>
+					<div style="margin-top:auto;padding-top:20px"><a class="bxh-btn bxh-btn-ghost" href="#variables.basePath#get-started/">Get started &rarr;</a></div>
+				</div>
+				<div class="cb-pcard feat cb-rv" style="--d:.1s">
+					<span class="cb-ptag g">Professional</span><h3>CommandBox Pro</h3><p style="color:var(--muted);font-size:.9rem;margin:0">Included with BoxLang Essentials, BoxLang+ and BoxLang++.</p>
+					<div class="cb-plans"><span class="cb-chip2">Essentials</span>
+						<img class="cb-logo-l" src="#variables.basePath#assets/boxlang-plus-logo-full-light.svg" alt="BoxLang+"><img class="cb-logo-d" src="#variables.basePath#assets/boxlang-plus-logo-full-dark.svg" alt="BoxLang+">
+						<img class="cb-logo-l" src="#variables.basePath#assets/boxlang-ultimate-logo-full-light.svg" alt="BoxLang++"><img class="cb-logo-d" src="#variables.basePath#assets/boxlang-ultimate-logo-full-dark.svg" alt="BoxLang++"></div>
+					<ul class="cb-ck">
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Everything in the free version</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span><b>Multi-site management and deployment</b></span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span><b>Multi-site SSL management</b></span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span><b>OS service manager</b></span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span><b>Server config sync</b> with ForgeBox</span></li>
+						<li><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-check-circle"/></svg><span>Premium BoxLang modules and professional support</span></li>
+					</ul>
+					<div style="margin-top:auto;padding-top:20px"><a class="bxh-btn bxh-btn-primary" href="https://boxlang.io/plans" target="_blank" rel="noopener noreferrer">Compare plans &nearr;</a></div>
+				</div>
+			</div>
+			<div class="cb-band cb-rv"><div class="t"><span class="pi"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-headset"/></svg></span><div><b>Need more than a plan?</b><span class="s">Consulting, custom development, training and architecture reviews from the team behind BoxLang. consulting@ortussolutions.com</span></div></div><a class="bxh-btn bxh-btn-ghost" href="https://www.ortussolutions.com/services" target="_blank" rel="noopener noreferrer">Talk to Ortus &nearr;</a></div>
+		</div>
+	</section>
+
+	<!--- BoxLang ecosystem --->
+	<section class="cb-sec alt">
+		<div class="bxh-wrap">
+			<div class="cb-head c"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-planet"/></svg>Part of the BoxLang ecosystem</span><h2>Works with everything you already use.</h2></div>
+			<div class="eco-grid">
+				<a class="eco-card" style="--d:0.00s" href="https://boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/boxlang.svg" width="52" height="52" loading="lazy" alt="BoxLang"></div><b>BoxLang <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>The modern JVM language.</span></a>
+				<a class="eco-card" style="--d:0.05s" href="https://ai.boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/boxlang.svg" width="52" height="52" loading="lazy" alt="BoxLang AI"><i style="position:absolute;right:-8px;bottom:-4px;font:800 .62rem var(--mono);font-style:normal;color:##03130c;background:var(--grad);border-radius:6px;padding:1px 6px">AI</i></div><b>BoxLang AI <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>AI providers, agents and tools for BoxLang.</span></a>
+				<a class="eco-card" style="--d:0.10s" href="https://www.coldbox.org" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/coldbox.svg" width="52" height="52" loading="lazy" alt="ColdBox"></div><b>ColdBox <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>The HMVC framework.</span></a>
+				<a class="eco-card" style="--d:0.15s" href="https://testbox.ortusbooks.com" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/testbox.svg" width="52" height="52" loading="lazy" alt="TestBox"></div><b>TestBox <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>BDD and TDD testing.</span></a>
+				<a class="eco-card" style="--d:0.20s" href="https://www.forgebox.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/forgebox.svg" width="52" height="52" loading="lazy" alt="ForgeBox"></div><b>ForgeBox <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>The package registry.</span></a>
+				<a class="eco-card" style="--d:0.25s" href="https://matchbox.boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/matchbox.svg" width="52" height="52" loading="lazy" alt="MatchBox"></div><b>MatchBox <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Compile BoxLang to native binaries.</span></a>
+				<a class="eco-card" style="--d:0.30s" href="https://bxsites.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/bxsites.svg" width="52" height="52" loading="lazy" alt="bxSites"></div><b>bxSites <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Markdown in, a fast site out.</span></a>
+				<a class="eco-card" style="--d:0.35s" href="https://bxagents.ai" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/bxagents.svg" width="52" height="52" loading="lazy" alt="bxAgents"></div><b>bxAgents <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Build AI agents by convention.</span></a>
+				<a class="eco-card" style="--d:0.40s" href="https://bxplaywright.boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/bxplaywright.svg" width="52" height="52" loading="lazy" alt="BxPlaywright"></div><b>BxPlaywright <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Browser automation for BoxLang.</span></a>
+				<a class="eco-card" style="--d:0.45s" href="https://bxaudio.boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/bxaudio.svg" width="52" height="52" loading="lazy" alt="BxAudio"></div><b>BxAudio <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Make and master audio from code.</span></a>
+				<a class="eco-card" style="--d:0.50s" href="https://bxlens.boxlang.io" target="_blank" rel="noopener noreferrer"><div class="ic" style="position:relative"><img src="#variables.basePath#assets/home/ecosystem/bxlens.svg" width="52" height="52" loading="lazy" alt="BxLens"></div><b>BxLens <span class="eco-arrow" aria-hidden="true">&nearr;</span></b><span>Debug bar and ops console.</span></a>
+			</div>
+		</div>
+	</section>
+
+	<!--- FAQ --->
+	<section class="cb-sec">
+		<div class="bxh-wrap" style="max-width:860px">
+			<div class="cb-head cb-rv"><span class="eyebrow"><svg class="cb-ph" aria-hidden="true"><use href="##cb-ph-question"/></svg>FAQ</span><h2>Common questions.</h2></div>
+			<div class="cb-faq cb-rv">
+				<details><summary>How do I install CommandBox?</summary><p>Install BoxLang, then run <code>bx-module install bx-cli</code>. The command is the same on every OS.</p></details>
+				<details><summary>What do I need installed first?</summary><p>BoxLang, which needs Java 21 or newer. The quick installer can fetch Java for you with <code>--with-jre</code>.</p></details>
+				<details><summary>Where do packages come from?</summary><p>ForgeBox, the registry at forgebox.io. <code>box install</code> pulls from it by default, and you can also install from Git, a URL or a local folder.</p></details>
+				<details><summary>Where do I download a release?</summary><p>Every build is on <a href="#variables.cbDownloads#" target="_blank" rel="noopener noreferrer">downloads.ortussolutions.com</a>. The latest release is v#encodeForHTML( variables.cbVersion )#.</p></details>
+				<details><summary>What are CommandBox Pro features?</summary><p>Extra server features such as multi-site management, SSL, an OS service manager and config sync. They are included with every BoxLang plan (Essentials, BoxLang+ and BoxLang++). CommandBox Pro is not sold on its own.</p></details>
+				<details><summary>Where is the documentation?</summary><p>At <a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">commandbox.ortusbooks.com</a>. This site has the course and the install guide.</p></details>
+				<details><summary>Will my box.json and server.json keep working?</summary><p>Yes. Your project files stay the same as you move to the BoxLang based CommandBox.</p></details>
+			</div>
+		</div>
+	</section>
+
+	<!--- CTA --->
+	<section>
+		<div class="bxh-wrap">
+			<div class="cta">
+				<span class="eyebrow">Free &amp; open source</span>
+				<h2>Your first command in a minute.</h2>
+				<p>Install BoxLang, add CommandBox with one command, and start building. Free and open source, backed by Ortus Solutions.</p>
+				<div class="hero-actions">
+					<a class="bxh-btn bxh-btn-primary" href="#variables.basePath#get-started/">Get started &rarr;</a>
+					<a class="bxh-btn bxh-btn-ghost" href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">Read the docs &nearr;</a>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!--- Footer: brand, social, link columns, bottom bar --->
+	<footer class="bxh-footer">
+		<div class="bxh-wrap footer-top">
+			<!--- Footer brand block --->
+			<div class="footer-brand">
+				<a class="bxh-brand" href="#variables.basePath#">#renderBrandMark()#</a>
+				<p>The CLI, package manager and embedded server for BoxLang.</p>
+				<!--- Social links --->
+				<bx:if variables.socialLinks.len() gt 0>
+					<div class="social-row">#renderSocialLinks( variables.socialLinks )#</div>
+				</bx:if>
+				<div class="madeby"><span>Developed by</span> Ortus Solutions</div>
+			</div>
+			<!--- Footer link columns --->
+			<div class="footer-col">
+				<h4>Learn</h4>
+				<a href="#variables.basePath#get-started/">Get started</a>
+				<a href="#variables.basePath#course/">Course</a>
+				<a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">Documentation &nearr;</a>
+				<a href="https://www.forgebox.io" target="_blank" rel="noopener noreferrer">ForgeBox &nearr;</a>
+			</div>
+			<div class="footer-col">
+				<h4>Reference</h4>
+				<a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">Command reference</a>
+				<a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">box.json</a>
+				<a href="#variables.cbDocs#" target="_blank" rel="noopener noreferrer">server.json</a>
+				<a href="https://boxlang.io/plans" target="_blank" rel="noopener noreferrer">Plans</a>
+				<a href="#variables.basePath#index.html##support">Support</a>
+			</div>
+			<div class="footer-col">
+				<h4>Project</h4>
+				<a href="#variables.basePath#releases/">Releases</a>
+				<a href="#variables.cbDownloads#" target="_blank" rel="noopener noreferrer">Downloads &nearr;</a>
+				<a href="https://github.com/Ortus-Solutions/commandbox" target="_blank" rel="noopener noreferrer">Contribute</a>
+				<a href="https://boxlang.io" target="_blank" rel="noopener noreferrer">BoxLang</a>
+			</div>
+			<div class="footer-col">
+				<h4>Community</h4>
+				<a href="https://www.ortussolutions.com/community/slack" target="_blank" rel="noopener noreferrer">Slack</a>
+				<a href="https://community.ortussolutions.com" target="_blank" rel="noopener noreferrer">Forums</a>
+				<a href="https://github.com/Ortus-Solutions/commandbox/issues" target="_blank" rel="noopener noreferrer">Report an issue</a>
+				<a href="https://www.ortussolutions.com/services" target="_blank" rel="noopener noreferrer">Consulting</a>
+			</div>
+		</div>
+		<!--- Footer bottom bar --->
+		<div class="bxh-wrap footer-bottom footrow">
+			<span>&copy; #year( now() )# Ortus Solutions, Corp</span>
+			<div class="footlinks">
+				<a class="footverse" href="https://www.bible.com/bible/59/JHN.14.6.ESV" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">&##10084;&##65039;</span> He is the truth and the life</a>
+				<a class="poweredby" href="https://boxlang.io" target="_blank" rel="noopener noreferrer">Part of the <b>BoxLang</b> ecosystem</a>
+			</div>
+		</div>
+	</footer>
+
+	<!--- Extra JS --->
+	#renderExtraJs( variables.siteConfig.extraJs ?: [] )#
+</body>
+</html>
+</bx:output>

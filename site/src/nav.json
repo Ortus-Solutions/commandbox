@@ -1,0 +1,26 @@
+[
+	"index.md",
+	"get-started/index.md",
+	{
+		"title": "Course",
+		"children": [
+			"course/index.md",
+			"course/01-install-and-verify.md",
+			"course/02-the-shell-and-repl.md",
+			"course/03-your-first-box-json.md",
+			"course/04-installing-packages.md",
+			"course/05-versions-and-semver.md",
+			"course/06-dev-dependencies.md",
+			"course/07-publishing-to-forgebox.md",
+			"course/08-running-a-server.md",
+			"course/09-server-json.md",
+			"course/10-rewrites-and-ssl.md",
+			"course/11-run-scripts.md",
+			"course/12-tasks.md",
+			"course/13-writing-your-own-commands.md",
+			"course/14-testbox-from-the-cli.md",
+			"course/15-ci-and-docker.md"
+		]
+	},
+	"releases/index.md"
+]
