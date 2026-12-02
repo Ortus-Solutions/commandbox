@@ -505,12 +505,123 @@ public class CommandBoxCLIMain {
 		if (adjacentInstallHome != null) {
 			return findInstallation(new File(adjacentInstallHome, "bin"), "boxlang.install.home adjacent property");
 		}
+		// Check the default install locations before falling back to PATH. When no home is
+		// configured the installer writes the runtime to its default install home, and the PATH
+		// probe below only finds that installation through the symlinks it created, which requires
+		// the directory holding them to be on this process's PATH - not guaranteed for a shell that
+		// never sourced the profile the installer updated, for a service, or for another user.
+		//
+		// These are install homes (the runtime tree containing bin/boxlang and lib), not BoxLang
+		// homes: a BoxLang home holds user state and its bin directory only contains the module
+		// shim, never the runtime.
+		for (File defaultInstallHome : getDefaultInstallHomes(launcherDirectory)) {
+			BoxLangInstallation defaultInstallation = findInstallation(new File(defaultInstallHome, "bin"),
+					"default install home");
+			if (defaultInstallation != null) {
+				return defaultInstallation;
+			}
+		}
+		// Check the standard bin directories by absolute path for the same reason: the symlinks are
+		// present even when the directory holding them is missing from PATH.
+		for (File defaultBinDirectory : getDefaultBinDirectories()) {
+			BoxLangInstallation binInstallation = findInstallation(defaultBinDirectory, "default bin directory");
+			if (binInstallation != null) {
+				return binInstallation;
+			}
+		}
 		// Check PATH last because command lookup starts a child process and is more
 		// expensive.
 		BoxLangInstallation pathInstallation = findOnPath();
 		debug(pathInstallation == null ? "BoxLang was not found on PATH."
 				: "BoxLang found on PATH: " + pathInstallation.getExecutable());
 		return pathInstallation;
+	}
+
+	/**
+	 * Default locations where the installer places the BoxLang runtime.
+	 *
+	 * These are install homes - the tree containing bin/boxlang and lib - not BoxLang homes, which
+	 * hold user configuration and only carry the module shim in their bin directory.
+	 *
+	 * @param launcherDirectory Directory containing the launcher.
+	 * @return Install homes to probe, in priority order.
+	 * @throws IOException If the launcher's adjacent properties cannot be read.
+	 */
+	private static List<File> getDefaultInstallHomes(File launcherDirectory) throws IOException {
+		List<File> installHomes = new ArrayList<File>();
+		// The same resolver the installer writes with, so install and detection cannot drift apart.
+		addIfAbsent(installHomes, resolveInstallerInstallHome(launcherDirectory));
+		String userHome = System.getProperty("user.home");
+		if (userHome == null) {
+			return installHomes;
+		}
+		if (!isWindows()) {
+			// The installer uses a user-local home when it runs without root or --system.
+			addIfAbsent(installHomes, new File(userHome, ".local/boxlang"));
+		}
+		// BVM keeps each version in its own directory and points current at the active one, so the
+		// same layout is honoured here when BVM_HOME is not exported for this process.
+		File bvmHome = new File(userHome, ".bvm");
+		addIfAbsent(installHomes, new File(bvmHome, "current"));
+		addIfAbsent(installHomes, findNewestVersionHome(new File(bvmHome, "versions")));
+		return installHomes;
+	}
+
+	/**
+	 * Finds the newest version directory beneath a BVM versions directory.
+	 *
+	 * @param versionsDirectory Directory holding one directory per installed version.
+	 * @return Newest version directory, or null when none is present.
+	 */
+	private static File findNewestVersionHome(File versionsDirectory) {
+		File[] versionDirectories = versionsDirectory.listFiles(File::isDirectory);
+		if (versionDirectories == null) {
+			return null;
+		}
+		File newest = null;
+		for (File versionDirectory : versionDirectories) {
+			if (newest == null || compareVersions(versionDirectory.getName(), newest.getName()) > 0) {
+				newest = versionDirectory;
+			}
+		}
+		return newest;
+	}
+
+	/**
+	 * Standard bin directories that hold the launcher symlinks created at install time.
+	 *
+	 * @return Directories to probe for the platform executable, in priority order.
+	 */
+	private static List<File> getDefaultBinDirectories() {
+		List<File> binDirectories = new ArrayList<File>();
+		if (!isWindows()) {
+			binDirectories.add(new File("/usr/local/bin"));
+			binDirectories.add(new File("/usr/bin"));
+			String userHome = System.getProperty("user.home");
+			if (userHome != null) {
+				binDirectories.add(new File(userHome, ".local/bin"));
+			}
+		}
+		return binDirectories;
+	}
+
+	/**
+	 * Adds a directory to a probe list unless an equivalent path is already present.
+	 *
+	 * @param directories Directories to probe.
+	 * @param directory   Directory to add.
+	 */
+	private static void addIfAbsent(List<File> directories, File directory) {
+		if (directory == null) {
+			return;
+		}
+		String candidate = directory.getPath();
+		for (File existing : directories) {
+			if (existing.getPath().equals(candidate)) {
+				return;
+			}
+		}
+		directories.add(directory);
 	}
 
 	/**
