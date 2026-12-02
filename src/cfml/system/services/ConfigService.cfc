@@ -67,6 +67,13 @@ component accessors="true" singleton {
 			'endpoints.maven.installMode',
 			'endpoints.maven.installDirectory',
 			'endpoints.maven.devInstallDirectory',
+			'endpoints.maven.retryAttempts',
+			// Jar endpoint
+			'endpoints.jar',
+			'endpoints.jar.retryAttempts',
+			// HTTP endpoint
+			'endpoints.http',
+			'endpoints.http.retryAttempts',
 			// Servers
 			'server',
 			'server.singleServerMode',

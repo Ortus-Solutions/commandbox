@@ -21,6 +21,7 @@ component
 	property name="JSONService"     inject="JSONService";
 	property name="configService"   inject="configService";
 	property name="wirebox"         inject="wirebox";
+	property name="systemSettings"  inject="systemSettings";
 	property name="fileSystemUtil"  inject="FileSystem";
 	property name="tempDir"         inject="tempDir@constants";
 	property name="packageService"  inject="packageService";
@@ -255,12 +256,25 @@ component
 				artifact.parts.flags.classifier
 			);
 		} else {
-			// Defer to jar endpoint
-			folderName = jarEndpoint.resolvePackage(
-				artifact.jarFileURL,
-				currentWorkingDirectory,
-				arguments.verbose
-			);
+			// Defer to jar endpoint.  A Maven-specific attempt count only overrides the jar endpoint
+			// for this download, so push it as a system setting and put the old value back after -
+			// it must not leak into Maven's own requests or any other download in this command.
+			var previousRetryAttempts = systemSettings.getSystemSetting( "BOX_HTTP_RETRY_ATTEMPTS", "" );
+			var mavenRetryAttempts = configService.getSetting( "endpoints.maven.retryAttempts", "" );
+			if ( len( mavenRetryAttempts ) ) {
+				systemSettings.setSystemSetting( "BOX_HTTP_RETRY_ATTEMPTS", mavenRetryAttempts );
+			}
+			try {
+				folderName = jarEndpoint.resolvePackage(
+					artifact.jarFileURL,
+					currentWorkingDirectory,
+					arguments.verbose
+				);
+			} catch( Any var e ) {
+				rethrow;
+			} finally {
+				systemSettings.setSystemSetting( "BOX_HTTP_RETRY_ATTEMPTS", previousRetryAttempts );
+			}
 			if ( !configService.getSetting( "offlineMode", false ) ) {
 				verifyArtifactChecksum( findJarInPackage( folderName ), artifact.jarFileURL );
 			}
@@ -377,6 +391,22 @@ component
 	}
 
 	/**
+	 * How many times to attempt a Maven HTTP request.  The most specific setting wins: maven, then
+	 * the broader http setting.  The jar setting is deliberately not consulted here - the JAR body
+	 * is downloaded by the jar endpoint, which applies its own setting (plus whichever count Maven
+	 * pushed via BOX_HTTP_RETRY_ATTEMPTS).
+	 */
+	private numeric function getRetryAttempts() {
+		var attempts = val(
+			configService.getSetting(
+				"endpoints.maven.retryAttempts",
+				configService.getSetting( "endpoints.http.retryAttempts", 3 )
+			)
+		);
+		return attempts < 1 ? 1 : attempts;
+	}
+
+	/**
 	 * Get the default name of a package
 	 * @package The package to get the default name for
 	 */
@@ -404,24 +434,54 @@ component
 	}
 
 	/**
-	 * Whether a JAR URL is actually published in a repo.  Any failure (404, connection error, timeout)
-	 * counts as "not here" so the repo walk can move on to the next registered repo.
+	 * Whether a JAR URL is actually published in a repo.  Any failure (404, rate limit, server
+	 * error, connection error, timeout) counts as "not here" so the repo walk can move on to the
+	 * next registered repo.  Transient failures are retried first.
 	 * @jarURL The JAR URL to check
 	 */
 	private boolean function jarExistsInRepo( required string jarURL ) {
-		var httpResult = "";
-		try {
-			cfhttp(
-				url      = arguments.jarURL,
-				method   = "head",
-				redirect = true,
-				timeout  = 20,
-				result   = "httpResult"
-			);
-		} catch( any e ) {
-			return false;
+		var job = wirebox.getInstance( "interactiveJob" );
+		var maxAttempts = getRetryAttempts();
+		var attempt = 0;
+		var statusNumber = 0;
+
+		while( attempt++ < maxAttempts ) {
+			var httpResult = "";
+			try {
+				cfhttp(
+					url           = arguments.jarURL,
+					method        = "head",
+					redirect      = true,
+					timeout       = 20,
+					proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
+					proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
+					proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
+					proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
+					result        = "httpResult"
+				);
+			} catch( any e ) {
+				// A connection failure leaves no status behind, so treat it as "no response"
+				httpResult = { "statusCode" : "" };
+			}
+			if( httpResult.statusCode contains "200" ) {
+				return true;
+			}
+			statusNumber = val( httpResult.statusCode );
+			// A 4xx (other than 429) will never fix itself, and we're out of attempts either way
+			if( attempt >= maxAttempts || ( statusNumber >= 400 && statusNumber < 500 && statusNumber != 429 ) ) {
+				break;
+			}
+			if( statusNumber == 429 || statusNumber == 503 ) {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#arguments.jarURL#] returned #statusNumber#.  Sleeping 2 seconds before retrying..." );
+				sleep( 2000 );
+			} else {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#arguments.jarURL#] failed.  Retrying immediately..." );
+			}
 		}
-		return httpResult.statusCode contains "200";
+
+		// Any non-200 means this repo won't serve it, so the walk moves on to the next repo.
+		// The retry loop above is what protects against transient rate limiting / server errors.
+		return false;
 	}
 
 	/**
@@ -830,6 +890,7 @@ component
 		var addr       = repoURL & replace( groupId, ".", "/", "ALL" ) & "/" & artifactId & "/";
 		var httpResult = "";
 		var metaData   = "";
+		var job        = wirebox.getInstance( "interactiveJob" );
 		var md         = {
 			"groupId"    : "",
 			"artifactId" : "",
@@ -847,17 +908,36 @@ component
 				type    = "endpointException"
 			);
 		}
-		cfhttp(
-			url           = "#addr#maven-metadata.xml",
-			proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
-			proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
-			proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
-			proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
-			method        = "get",
-			redirect      = true,
-			timeout       = 20,
-			result        = "httpResult"
-		);
+		var maxAttempts = getRetryAttempts();
+		var attempt = 0;
+		var statusNumber = 0;
+		while( attempt++ < maxAttempts ) {
+			cfhttp(
+				url           = "#addr#maven-metadata.xml",
+				proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
+				proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
+				proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
+				proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
+				method        = "get",
+				redirect      = true,
+				timeout       = 20,
+				result        = "httpResult"
+			);
+			if ( httpResult.statusCode contains "200" ) {
+				break;
+			}
+			statusNumber = val( httpResult.statusCode );
+			// A 4xx (other than 429) will never fix itself, and we're out of attempts either way
+			if( attempt >= maxAttempts || ( statusNumber >= 400 && statusNumber < 500 && statusNumber != 429 ) ) {
+				break;
+			}
+			if( statusNumber == 429 || statusNumber == 503 ) {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] returned #statusNumber#.  Sleeping 2 seconds before retrying..." );
+				sleep( 2000 );
+			} else {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] failed.  Retrying immediately..." );
+			}
+		}
 		if ( httpResult.statusCode contains "200" ) {
 			if ( isSafeXML( httpResult.fileContent ) ) {
 				metaData      = xmlParse( httpResult.fileContent );
@@ -923,17 +1003,37 @@ component
 			);
 		}
 
-		cfhttp(
-			url           = "#addr#",
-			proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
-			proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
-			proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
-			proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
-			method        = "get",
-			redirect      = true,
-			timeout       = 20,
-			result        = "httpResult"
-		);
+		var maxAttempts = getRetryAttempts();
+		var attempt = 0;
+		var statusNumber = 0;
+		while( attempt++ < maxAttempts ) {
+			cfhttp(
+				url           = "#addr#",
+				proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
+				proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
+				proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
+				proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
+				method        = "get",
+				redirect      = true,
+				timeout       = 20,
+				result        = "httpResult"
+			);
+			if ( httpResult.statusCode contains "200" ) {
+				break;
+			}
+			statusNumber = val( httpResult.statusCode );
+			// A 4xx (other than 429) will never fix itself, and we're out of attempts either way
+			if( attempt >= maxAttempts || ( statusNumber >= 400 && statusNumber < 500 && statusNumber != 429 ) ) {
+				break;
+			}
+			if( statusNumber == 429 || statusNumber == 503 ) {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] returned #statusNumber#.  Sleeping 2 seconds before retrying..." );
+				sleep( 2000 );
+			} else {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] failed.  Retrying immediately..." );
+			}
+		}
+
 		if ( httpResult.statusCode contains "200" ) {
 			return parsePOM( httpResult.fileContent, arguments.repo );
 		} else {
@@ -1925,16 +2025,48 @@ component
 	 * @algorithm The checksum algorithm expected from the file.
 	 */
 	private struct function getRemoteChecksum( required string checksumURL, required string algorithm ) {
+		var job = wirebox.getInstance( "interactiveJob" );
 		var httpResult = "";
-		try {
-			cfhttp(
-				url = arguments.checksumURL,
-				method = "get",
-				redirect = true,
-				timeout = 20,
-				result = "httpResult"
-			);
-		} catch ( any e ) {
+		var maxAttempts = getRetryAttempts();
+		var attempt = 0;
+		var statusNumber = 0;
+		var transportError = false;
+
+		while( attempt++ < maxAttempts ) {
+			transportError = false;
+			try {
+				cfhttp(
+					url           = arguments.checksumURL,
+					proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
+					proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
+					proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
+					proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
+					method        = "get",
+					redirect      = true,
+					timeout       = 20,
+					result        = "httpResult"
+				);
+			} catch ( any e ) {
+				transportError = true;
+				httpResult = "";
+			}
+			if( !transportError && httpResult.statusCode contains "200" ) {
+				break;
+			}
+			statusNumber = transportError ? 0 : val( httpResult.statusCode );
+			// A 4xx (other than 429) will never fix itself, and we're out of attempts either way
+			if( attempt >= maxAttempts || ( statusNumber >= 400 && statusNumber < 500 && statusNumber != 429 ) ) {
+				break;
+			}
+			if( statusNumber == 429 || statusNumber == 503 ) {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#arguments.checksumURL#] returned #statusNumber#.  Sleeping 2 seconds before retrying..." );
+				sleep( 2000 );
+			} else {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#arguments.checksumURL#] failed.  Retrying immediately..." );
+			}
+		}
+
+		if ( transportError ) {
 			return { "value" : "", "networkError" : true };
 		}
 		if ( !httpResult.statusCode contains "200" ) {
@@ -2364,6 +2496,7 @@ component
 	){
 		var addr = getRepoURL( arguments.repo ) & replace( arguments.groupId, ".", "/", "ALL" ) & "/" & arguments.artifactId & "/" & arguments.version & "/" & arguments.artifactId & "-" & arguments.version & ".pom";
 		var httpResult = "";
+		var job        = wirebox.getInstance( "interactiveJob" );
 
 		if ( configService.getSetting( "offlineMode", false ) ) {
 			throw(
@@ -2372,17 +2505,36 @@ component
 			);
 		}
 
-		cfhttp(
-			url           = "#addr#",
-			proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
-			proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
-			proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
-			proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
-			method        = "get",
-			redirect      = true,
-			timeout       = 20,
-			result        = "httpResult"
-		);
+		var maxAttempts = getRetryAttempts();
+		var attempt = 0;
+		var statusNumber = 0;
+		while( attempt++ < maxAttempts ) {
+			cfhttp(
+				url           = "#addr#",
+				proxyServer   = "#configService.getSetting( "proxy.server", "" )#",
+				proxyPort     = "#configService.getSetting( "proxy.port", 80 )#",
+				proxyUser     = "#configService.getSetting( "proxy.user", "" )#",
+				proxyPassword = "#configService.getSetting( "proxy.password", "" )#",
+				method        = "get",
+				redirect      = true,
+				timeout       = 20,
+				result        = "httpResult"
+			);
+			if ( httpResult.statusCode contains "200" ) {
+				break;
+			}
+			statusNumber = val( httpResult.statusCode );
+			// A 4xx (other than 429) will never fix itself, and we're out of attempts either way
+			if( attempt >= maxAttempts || ( statusNumber >= 400 && statusNumber < 500 && statusNumber != 429 ) ) {
+				break;
+			}
+			if( statusNumber == 429 || statusNumber == 503 ) {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] returned #statusNumber#.  Sleeping 2 seconds before retrying..." );
+				sleep( 2000 );
+			} else {
+				job.addLog( "Attempt #attempt# of #maxAttempts# for [#addr#] failed.  Retrying immediately..." );
+			}
+		}
 
 		if ( !( httpResult.statusCode contains "200" ) ) {
 			throw( message = "Parent POM request to #addr# returned status: #httpResult.statusCode#", type = "endpointException" );

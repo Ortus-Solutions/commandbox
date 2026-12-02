@@ -235,7 +235,14 @@ component singleton {
 
 		// If we didn't get a successful response, bail here
 		if( connection.responseCode < 200 || connection.responseCode > 299 ) {
-			throw( message='#connection.responseCode# #connection.responseMessage#', detail=arguments.downloadURL );
+			// The message format is unchanged for backwards compatibility, but the numeric
+			// status code is also carried as errorCode so callers don't have to parse it out.
+			throw(
+				message   = '#connection.responseCode# #connection.responseMessage#',
+				detail    = arguments.downloadURL,
+				type      = 'downloadException',
+				errorCode = connection.responseCode
+			);
 		}
 
 		return { connection = connection, netURL = netURL };
