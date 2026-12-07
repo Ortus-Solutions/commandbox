@@ -1039,6 +1039,7 @@ class {
 	 * Builds bundled and thin CLI launcher JARs and both platform-specific installer binaries.
 	 * Also builds the Debian package, stages the BE repositories, and stages stable
 	 * repositories only when the package version is stable. Repository updates remain local.
+	 * Publishes the artifacts to S3 and, when credentials are configured, updates the Homebrew tap.
 	 */
 	function buildInstallers() {
 		// Always start from an empty distribution directory. Without this, artifacts from an
@@ -1072,6 +1073,315 @@ class {
 		updateDebRepo();
 		syncDistToS3();
 		syncApiDocsToS3();
+
+		// The tap formula points at the release files above, so publish them first.
+		updateHomebrewTap();
+	}
+
+	/**
+	 * Updates the CommandBox Homebrew tap formula for this build.
+	 *
+	 * The `head` block always points at the build being published. A stable build is also the tap's
+	 * stable release, so its stable block is updated to the same version; a pre-release build leaves
+	 * the stable block in the tap exactly as it is.
+	 *
+	 * The tap is updated with JGit over HTTPS, so no git binary or SSH key is needed. Set
+	 * GITHUB_TOKEN to a personal access token with write access to the tap repository. Without it
+	 * the step is skipped so local builds never touch the public tap.
+	 */
+	function updateHomebrewTap() {
+		var token = getSystemSetting( "GITHUB_TOKEN", "" );
+		var tapRepoURL = getSystemSetting( "HOMEBREW_TAP_REPO", "https://github.com/Ortus-Solutions/homebrew-boxtap.git" );
+
+		if( !len( token ) ) {
+			print.yellowLine( "Skipping Homebrew tap update: GITHUB_TOKEN is not configured." ).toConsole();
+			return;
+		}
+
+		var boxJSON = packageService.readPackageDescriptor( resolvePath( "bx-cli" ) );
+		var version = boxJSON.version;
+		var binZipPath = resolvePath( "build/dist/commandbox-bin-#version#.zip" );
+
+		if( !fileExists( binZipPath ) ) {
+			throw( message="The distribution ZIP does not exist. Run buildCliBinary first.", detail=binZipPath, type="commandException" );
+		}
+
+		var isStable = !semanticVersion.isPreRelease( version );
+		var buildNumber = readBuildNumber();
+		var sha256 = readArtifactSha256( binZipPath );
+		var stableVersion = "";
+		var stableSha256 = "";
+		var stableApidocsSha256 = "";
+		if( isStable ) {
+			stableVersion = version;
+			stableSha256 = sha256;
+			stableApidocsSha256 = readArtifactSha256( resolvePath( "build/dist/commandbox-apidocs-#version#.zip" ) );
+		}
+
+		pushHomebrewTap(
+			version = version,
+			sha256 = sha256,
+			buildNumber = buildNumber,
+			stableVersion = stableVersion,
+			stableSha256 = stableSha256,
+			stableApidocsSha256 = stableApidocsSha256,
+			repoURL = tapRepoURL,
+			token = token
+		);
+
+		print.greenLine( "Updated Homebrew tap: #version#" ).toConsole();
+	}
+
+	/**
+	 * Renders the Homebrew formula from the checked-in template.
+	 *
+	 * Used for stable builds, where both the head block and the stable block are written.
+	 *
+	 * @tokens The placeholder values to substitute into the template.
+	 */
+	private string function renderHomebrewFormula( required struct tokens ) {
+		var formula = fileRead( resolvePath( "build/brew-template.rb" ) );
+		var replacements = {
+			"@repoPRDURL@" : "https://downloads.ortussolutions.com",
+			"@repoURL@" : "https://downloads.ortussolutions.com",
+			"@stable-version@" : arguments.tokens.stableVersion,
+			"@stable-sha256@" : arguments.tokens.stableSha256,
+			"@apidocs.stable-sha256@" : arguments.tokens.stableApidocsSha256,
+			"@version@" : arguments.tokens.version,
+			"@sha256@" : arguments.tokens.sha256,
+			"@buildnumber@" : arguments.tokens.buildNumber
+		};
+
+		for( var token in replacements ) {
+			formula = replace( formula, token, replacements[ token ], "all" );
+		}
+
+		// A leftover placeholder means the template gained a token the build does not fill in, which
+		// would otherwise publish a broken formula.
+		var unresolvedTokens = reMatch( "@[A-Za-z0-9.\-]+@", formula );
+		if( unresolvedTokens.len() ) {
+			throw(
+				message="The Homebrew formula template has unfilled placeholders.",
+				detail=unresolvedTokens.toList( ", " ),
+				type="commandException"
+			);
+		}
+
+		return formula;
+	}
+
+	/**
+	 * Rewrites the head block of an existing tap formula, leaving everything else alone.
+	 *
+	 * A pre-release build may only touch the head block, so the stable block in the tap is preserved
+	 * exactly as it was last written by a stable build. Only the two block values are substituted, so
+	 * the rest of the file, including its line endings, is untouched.
+	 *
+	 * @formula The tap formula as it exists in the tap.
+	 * @version The version being published.
+	 * @sha256 The checksum of that version's distribution ZIP.
+	 * @buildNumber The current build number.
+	 */
+	private string function updateHeadBlock(
+		required string formula,
+		required string version,
+		required string sha256,
+		required string buildNumber
+	) {
+		var headBlockMatch = reMatch( "(?s)head do.*?end", arguments.formula );
+		if( !headBlockMatch.len() ) {
+			throw( message="The Homebrew tap formula has no head block to update.", type="commandException" );
+		}
+		var headBlock = headBlockMatch[ 1 ];
+
+		var urlMatches = reMatch( 'url[ \t]+"[^"]*"', headBlock );
+		var shaMatches = reMatch( 'sha256[ \t]+"[^"]*"', headBlock );
+		if( !urlMatches.len() || !shaMatches.len() ) {
+			throw(
+				message="The Homebrew tap formula head block is not in the expected format.",
+				detail=headBlock,
+				type="commandException"
+			);
+		}
+
+		var urlValue = "https://downloads.ortussolutions.com/ortussolutions/commandbox/#arguments.version#/commandbox-bin-#arguments.version#.zip?build=#arguments.buildNumber#";
+		var updatedBlock = replace( headBlock, urlMatches[ 1 ], 'url "' & urlValue & '"' );
+		updatedBlock = replace( updatedBlock, shaMatches[ 1 ], 'sha256 "' & arguments.sha256 & '"' );
+
+		return replace( arguments.formula, headBlock, updatedBlock );
+	}
+
+	/**
+	 * Reads the SHA-256 sidecar written next to a generated release artifact.
+	 *
+	 * @artifactPath The artifact whose sidecar to read.
+	 */
+	private string function readArtifactSha256( required string artifactPath ) {
+		var sidecarPath = arguments.artifactPath & ".sha256";
+		if( !fileExists( sidecarPath ) ) {
+			throw( message="The artifact checksum does not exist.", detail=sidecarPath, type="commandException" );
+		}
+
+		var sha256 = lCase( trim( fileRead( sidecarPath ) ) );
+		if( !reFindNoCase( "^[0-9a-f]{64}$", sha256 ) ) {
+			throw( message="The artifact checksum is not a SHA-256 digest.", detail=sidecarPath, type="commandException" );
+		}
+
+		return sha256;
+	}
+
+	/**
+	 * Reads the current build number, matching the format used in artifact metadata.
+	 */
+	private string function readBuildNumber() {
+		return reReplace( fileRead( resolvePath( "build/build.number" ) ), "(?s).*build.number=([0-9]+).*", "\1" );
+	}
+
+	/**
+	 * Writes the formula into the tap repository and pushes it.
+	 *
+	 * A stable build re-renders the whole formula, so both the head block and the stable block point
+	 * at the release. A pre-release build only rewrites the head block of the tap's existing formula,
+	 * leaving the stable block alone.
+	 *
+	 * JGit is used directly, so the build does not depend on a git binary or an SSH key.
+	 *
+	 * @version The version being published.
+	 * @sha256 The checksum of that version's distribution ZIP.
+	 * @buildNumber The current build number.
+	 * @stableVersion The stable version to write, or an empty string for a pre-release build.
+	 * @stableSha256 The stable distribution ZIP checksum, when the build is stable.
+	 * @stableApidocsSha256 The stable apidocs ZIP checksum, when the build is stable.
+	 * @repoURL The tap repository to clone.
+	 * @token A token with write access to the tap repository.
+	 */
+	private function pushHomebrewTap(
+		required string version,
+		required string sha256,
+		required string buildNumber,
+		required string stableVersion,
+		required string stableSha256,
+		required string stableApidocsSha256,
+		required string repoURL,
+		required string token
+	) {
+		var isStable = len( arguments.stableVersion );
+		var tapPath = resolvePath( "build/temp/homebrew-boxtap" );
+		if( directoryExists( tapPath ) ) {
+			deleteHomebrewTapClone( tapPath );
+		}
+
+		var credentials = createObject( "java", "org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider" ).init(
+			"x-access-token",
+			arguments.token
+		);
+		var git = "";
+		try {
+			git = createObject( "java", "org.eclipse.jgit.api.Git" )
+				.cloneRepository()
+				.setURI( arguments.repoURL )
+				.setDirectory( createObject( "java", "java.io.File" ).init( tapPath ) )
+				.setCredentialsProvider( credentials )
+				.call();
+
+			var tapFilePath = tapPath & "/commandbox.rb";
+			var formula = isStable
+				? renderHomebrewFormula( {
+					"version" : arguments.version,
+					"sha256" : arguments.sha256,
+					"buildNumber" : arguments.buildNumber,
+					"stableVersion" : arguments.stableVersion,
+					"stableSha256" : arguments.stableSha256,
+					"stableApidocsSha256" : arguments.stableApidocsSha256
+				} )
+				: updateHeadBlock( fileRead( tapFilePath ), arguments.version, arguments.sha256, arguments.buildNumber );
+			fileWrite( tapFilePath, formula );
+
+			git.add().addFilepattern( "." ).call();
+			git.commit()
+				.setAll( true )
+				.setAuthor( "CommandBox Build", "info@ortussolutions.com" )
+				.setCommitter( "CommandBox Build", "info@ortussolutions.com" )
+				// ## is a literal hash in BoxLang, matching the ant build's commit subject
+				.setMessage(
+					"CommandBox Build " & "##" & arguments.buildNumber & ": "
+						& ( isStable ? "Release @ " : "Devel @ " )
+						& arguments.version
+				)
+				.call();
+
+			var branch = git.getRepository().getFullBranch();
+			git.push()
+				.setCredentialsProvider( credentials )
+				.setRemote( "origin" )
+				.setRefSpecs( [ createObject( "java", "org.eclipse.jgit.transport.RefSpec" ).init( "#branch#:#branch#" ) ] )
+				.call();
+
+			print.line( "Pushed #branch# to #arguments.repoURL#" ).toConsole();
+		} finally {
+			if( isObject( git ) ) {
+				git.getRepository().close();
+				git.close();
+				// Release JGit's memory-mapped pack files (Windows file locking issue)
+				createObject( "java", "org.eclipse.jgit.internal.storage.file.WindowCache" ).reconfigure(
+					createObject( "java", "org.eclipse.jgit.storage.file.WindowCacheConfig" ).init()
+				);
+				createObject( "java", "java.lang.System" ).gc();
+			}
+			removeHomebrewTapClone( tapPath );
+		}
+	}
+
+	/**
+	 * Deletes the tap clone after the push.
+	 *
+	 * The clone is scratch space, so a leftover directory is reported and ignored rather than
+	 * failing the build after the tap has already been pushed.
+	 *
+	 * @tapPath The cloned tap repository to delete.
+	 */
+	private function removeHomebrewTapClone( required string tapPath ) {
+		if( !directoryExists( arguments.tapPath ) ) {
+			return;
+		}
+
+		try {
+			deleteHomebrewTapClone( arguments.tapPath );
+		} catch( any e ) {
+			print.yellowLine( "Could not remove the Homebrew tap clone at #arguments.tapPath#: #e.message#" ).toConsole();
+		}
+	}
+
+	/**
+	 * Deletes a cloned repository.
+	 *
+	 * JGit writes loose object files read-only, and Windows will not delete a read-only file until
+	 * its attribute is cleared.
+	 *
+	 * @clonePath The clone to delete.
+	 */
+	private function deleteHomebrewTapClone( required string clonePath ) {
+		clearReadOnly( arguments.clonePath );
+		directoryDelete( arguments.clonePath, true );
+	}
+
+	/**
+	 * Recursively clears the read-only attribute from a file or directory.
+	 *
+	 * @targetPath The file or directory to make writable.
+	 */
+	private function clearReadOnly( required string targetPath ) {
+		var targetFile = createObject( "java", "java.io.File" ).init( arguments.targetPath );
+		if( !targetFile.exists() ) {
+			return;
+		}
+
+		targetFile.setWritable( true );
+		if( targetFile.isDirectory() ) {
+			for( var childName in directoryList( arguments.targetPath, false, "name" ) ) {
+				clearReadOnly( arguments.targetPath & "/" & childName );
+			}
+		}
 	}
 
 	/**

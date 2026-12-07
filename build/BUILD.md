@@ -135,6 +135,29 @@ Pre-release versions (e.g. `6.4.0-alpha`) skip the `current` redirect upload.
 
 Both tasks require `AWS_ACCESS_KEY` and `AWS_ACCESS_SECRET` to be configured.
 
+## Homebrew Tap
+
+`buildInstallers` finishes by updating the bleeding-edge Homebrew tap, or it can be run on its own:
+
+```powershell
+box task run taskFile=Build.bx target=updateHomebrewTap
+```
+
+The task renders `build/brew-template.rb` and pushes the result as `commandbox.rb` to
+`Ortus-Solutions/homebrew-boxtap` using JGit, so no `git` binary or SSH key is required.
+
+- The `head` block points at the build being published, using its `commandbox-bin-<version>.zip`
+  checksum and the current `build/build.number`.
+- A stable build rewrites the whole formula, so its default install points at the same release, with
+  that release's `commandbox-bin` and `commandbox-apidocs` checksums.
+- A pre-release build only rewrites the `head` block of the tap's existing formula, leaving the
+  default install block exactly as the last stable build wrote it.
+
+The task requires a personal access token with write access to the tap repository, read from
+`GITHUB_TOKEN`. Without it, the step prints a skip message and returns, so local builds never touch
+the public tap; a token that cannot push to the tap fails the build instead. Use
+`HOMEBREW_TAP_REPO` to target a different repository.
+
 ## Overview
 
 CommandBox uses Apache Ant for its build system with a sophisticated multi-target build process that creates various distribution formats including JAR files, native executables, Linux packages, and embedded JRE distributions.
@@ -280,6 +303,7 @@ Use `updateDebRepo` to stage BE and, for stable versions, stable Debian reposito
 
 - **Purpose**: Generate Homebrew formula
 - **Output**: Ruby formula file for macOS Homebrew installation
+- **Status**: Replaced by the `Build.bx` target `updateHomebrewTap`
 
 ### Aggregation Targets
 
