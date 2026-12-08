@@ -12,6 +12,23 @@ box task run taskFile=Build.bx target=buildInstallers
 
 This produces bundled and thin `box` JAR, Unix, and Windows artifacts in `build/dist`, plus a bundled Linux RPM.
 
+BoxLang detection checks configured locations in order and continues to default locations and
+`PATH` when a configured location has no executable.
+
+Running with `-clidebug` prints a bootstrap identity line first, naming either the Java CLI
+launcher (`CommandBoxCLIMain`) or the BoxLang CLI module (`bx-cli` `ModuleConfig`), the launcher or
+runtime that started the process, and the arguments used.
+
+To run the focused detection regression tests on Windows with a JDK:
+
+```powershell
+$classes = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("commandbox-detection-" + [guid]::NewGuid()))
+javac -d $classes.FullName build\src\cli-bootstrap\java\cliloader\CommandBoxCLIMain.java build\src\cli-bootstrap\test\CommandBoxCLIMainDetectionTest.java
+java -cp $classes.FullName CommandBoxCLIMainDetectionTest
+```
+
+PATH and missing-installation checks require an environment without a system-default BoxLang installation.
+
 Windows executables are signed automatically during `buildInstallers` when `SIGN_WINDOWS_EXE=true` (the default) and signing credentials are configured. Set these environment variables before building:
 
 ```powershell

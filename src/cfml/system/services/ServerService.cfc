@@ -737,6 +737,10 @@ component accessors="true" singleton {
 
 		// Global defaults are always added on top of whatever is specified by the user or server.json
 		serverInfo.runwarJarPath	= serverProps.runwarJarPath		?: serverJSON.runwar.jarPath	?: defaults.runwar.jarPath;
+		// A Runwar jar the user configured is used as-is and never re-evaluated on later starts
+		serverInfo.runwarJarPathUserOverride = len( serverProps.runwarJarPath ?: '' )
+			|| len( serverJSON.runwar.jarPath ?: '' )
+			|| len( defaults.runwar.jarPath ?: '' );
 
 		// Global defaults are always added on top of whatever is specified by the user or server.json
 		serverInfo.runwarArgsArray = [];
@@ -1827,8 +1831,20 @@ component accessors="true" singleton {
 	}
 
 	function resolveRunwarJar( Struct serverInfo ) {
-		if( !isNull( serverInfo.runwarJarPath ) && len( serverInfo.runwarJarPath ) && fileExists( serverInfo.runwarJarPath ) ) {
+		// A Runwar jar the user configured explicitly is always used as-is and never re-evaluated
+		if( serverInfo.runwarJarPathUserOverride
+			&& !isNull( serverInfo.runwarJarPath )
+			&& len( serverInfo.runwarJarPath )
+			&& fileExists( serverInfo.runwarJarPath ) ) {
 			return;
+		}
+
+		// Otherwise, the engine's own box.json saved into the server home as engine-box.json at install
+		// time tells us which Runwar flavor this engine needs.  When it's not there we fall through to
+		// the behavior we've always had.
+		var engineBoxJSON = getEngineBoxJSON( serverInfo );
+		if( !engineBoxJSON.isEmpty() ) {
+			serverInfo.isJakartaEE = engineBoxJSON.JakartaEE ?: false;
 		}
 
 		if( serverInfo.isJakartaEE ) {
@@ -1865,6 +1881,28 @@ component accessors="true" singleton {
 		consoleLogger.info( "Overriding serverInfo.runwarJarPath to [#runwarJarLocal#]" );
 
 		serverInfo.runwarJarPath = runwarJarLocal;
+	}
+
+	/**
+	 * Reads the engine's own box.json that was saved into the server home when the engine was installed.
+	 * Returns an empty struct for engines installed before this file existed, or for non-engine (WAR) servers.
+	 */
+	private struct function getEngineBoxJSON( required Struct serverInfo ) {
+		if( !len( serverInfo.serverHomeDirectory ?: '' ) ) {
+			return {};
+		}
+		var descriptorPath = serverInfo.serverHomeDirectory & '/engine-box.json';
+		if( !fileExists( descriptorPath ) ) {
+			return {};
+		}
+		var fileContents = fileRead( descriptorPath );
+		if( isJSON( fileContents ) ) {
+			var descriptor = deserializeJSON( fileContents );
+			if( !isNull( descriptor ) && isStruct( descriptor ) ) {
+				return descriptor;
+			}
+		}
+		return {};
 	}
 
 	/**
@@ -3661,6 +3699,7 @@ component accessors="true" singleton {
 			'useProxyForwardedIP'	: false,
 			'webRules'				: [],
 			'runwarJarPath'			: '',
+			'runwarJarPathUserOverride' : false,
 			'multiContext'			: false,
 			'ModCFMLSharedKey'		: '',
 			'ModCFMLEnable'			: '',

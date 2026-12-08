@@ -30,6 +30,7 @@ rm -rf "$BOXLANG_INSTALL_HOME"
 echo "[ubuntu] Running real installer smoke test..."
 /usr/local/bin/box -clidebug version | tee /tmp/box-output
 ! grep -q '\[clidebug\] BoxLang command:.*-clidebug' /tmp/box-output
+head -n1 /tmp/box-output | grep -Eq '^\[clidebug\] Bootstrap: Java CLI launcher \(CommandBoxCLIMain\) \| binary: .+ \| args: \[-clidebug, version\]$'
 test -x "$BOXLANG_INSTALL_HOME/bin/boxlang"
 echo "PASS: Ubuntu real installer"
 CONTAINER_SCRIPT

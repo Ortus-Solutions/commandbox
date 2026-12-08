@@ -17,6 +17,18 @@ function Clear-BoxLangEnvironment {
     }
 }
 
+function Assert-BootstrapIdentity {
+    param(
+        [string]$Output,
+        [string]$Name
+    )
+
+    $firstDebugLine = ($Output -split "`r?`n" | Where-Object { $_ -match '\[clidebug\]' } | Select-Object -First 1)
+    if ($firstDebugLine -notmatch '^\[clidebug\] Bootstrap: Java CLI launcher \(CommandBoxCLIMain\) \| binary: .+ \| args: \[-clidebug, version\]$') {
+        throw "$Name did not report the bootstrap identity on its first debug line`n$Output"
+    }
+}
+
 function Invoke-LauncherScenario {
     param(
         [string]$Name,
@@ -55,12 +67,17 @@ function Invoke-LauncherScenario {
     if ($output -match "\[clidebug\] BoxLang command:.*-clidebug") {
         throw "$Name forwarded -clidebug to BoxLang`n$output"
     }
+    if ($output -notmatch "BoxLang was not detected; installing") {
+        if ($output -match "\[clidebug\] BoxLang executable source: (?!installer default)") {
+            Write-Host "SKIP: $Name installer; an existing BoxLang installation was found"
+            return
+        }
+        throw "$Name neither detected BoxLang nor exercised the installer`n$output"
+    }
     if (-not (Test-Path (Join-Path $InstallHome "bin\boxlang.bat"))) {
         throw "$Name did not install BoxLang at $InstallHome`n$output"
     }
-    if ($output -notmatch "BoxLang was not detected; installing") {
-        throw "$Name did not exercise the installer`n$output"
-    }
+    Assert-BootstrapIdentity $output $Name
     Write-Host "PASS: $Name"
 }
 
@@ -82,6 +99,7 @@ try {
     if ($pathOutput -notmatch "BoxLang executable source: PATH") {
         throw "PATH scenario did not use the PATH executable`n$pathOutput"
     }
+    Assert-BootstrapIdentity $pathOutput "PATH scenario"
     Write-Host "PASS: BoxLang already on PATH"
 
     $envHome = Join-Path $root "env-install"

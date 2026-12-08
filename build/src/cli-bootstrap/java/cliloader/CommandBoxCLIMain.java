@@ -67,14 +67,23 @@ public class CommandBoxCLIMain {
 				&& classPath.indexOf(File.pathSeparatorChar) == -1;
 		if (singleEntry && (lower.endsWith("box.exe") || lower.endsWith("/box") || lower.endsWith("\\box"))) {
 			System.setProperty(CLI_PROCESS_PATH_PROPERTY, classPath);
-			debug("CLI process path: " + classPath);
 			return;
 		}
 		String envPath = System.getenv(BOX_PROCESS_PATH_ENVIRONMENT);
 		if (envPath != null && envPath.length() > 0) {
 			System.setProperty(CLI_PROCESS_PATH_PROPERTY, envPath);
-			debug("CLI process path (from " + BOX_PROCESS_PATH_ENVIRONMENT + "): " + envPath);
 		}
+	}
+
+	/**
+	 * The binary this process was started by, for the bootstrap identity line.
+	 *
+	 * @return Recorded process path, or {@code unknown} when it was never recorded, which
+	 *         happens when the launcher is started as {@code java -jar box.jar}.
+	 */
+	private static String getProcessPath() {
+		String processPath = System.getProperty(CLI_PROCESS_PATH_PROPERTY, "");
+		return processPath.length() > 0 ? processPath : "unknown";
 	}
 
 	/**
@@ -88,12 +97,14 @@ public class CommandBoxCLIMain {
 		registerShutdownHook();
 		debugEnabled = containsDebugFlag(arguments);
 		captureProcessPath();
+		// First line out so it is obvious which bootstrap ran and what started it
+		debug("Bootstrap: Java CLI launcher (CommandBoxCLIMain) | binary: " + getProcessPath() + " | args: "
+				+ Arrays.toString(arguments));
 		debug("CLI Java Version: "
 				+ System.getProperty("java.vm.version", System.getProperty("java.version", "Unknown")));
 		debug("CLI Java Home: " + System.getProperty("java.home", "Unknown"));
 		debug("CLI Java Vendor: " + System.getProperty("java.vendor", "Unknown"));
 		debug("Operating system: " + System.getProperty("os.name", "Unknown") + " (Windows: " + isWindows() + ")");
-		debug("Initial arguments: " + Arrays.toString(arguments));
 		arguments = removeDebugFlag(arguments);
 		String workingDirectory = resolveWorkingDir(arguments);
 		arguments = removeWorkingDir(arguments);
@@ -447,6 +458,10 @@ public class CommandBoxCLIMain {
 		if (configuredHome != null) {
 			return resolveHome(configuredHome, launcherDirectory);
 		}
+		return getDefaultInstallerInstallHome();
+	}
+
+	private static File getDefaultInstallerInstallHome() {
 		return isWindows() ? new File("C:\\boxlang") : new File("/usr/local/boxlang");
 	}
 
@@ -473,37 +488,56 @@ public class CommandBoxCLIMain {
 		debug("boxlang.install.home JVM property: " + configuredInstallHome);
 		debug("boxlang.install.home adjacent property: " + adjacentInstallHome);
 
+		BoxLangInstallation installation;
 		// Check the BVM-managed current installation first because it selects the
 		// active BoxLang version.
 		if (bvmHome != null) {
-			return findInstallation(new File(bvmHome, "current/bin"), "BVM_HOME");
+			installation = findInstallation(new File(bvmHome, "current/bin"), "BVM_HOME");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the explicit install home because it directly identifies the BoxLang
 		// installation directory.
 		if (installHome != null) {
-			return findInstallation(new File(installHome, "bin"), "BOXLANG_INSTALL_HOME");
+			installation = findInstallation(new File(installHome, "bin"), "BOXLANG_INSTALL_HOME");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the Windows runtime home because its executable lives beside the home
 		// subdirectory.
 		if (isWindows() && boxLangHome != null) {
-			return findInstallation(new File(boxLangHome, "../bin"), "BOXLANG_HOME");
+			installation = findInstallation(new File(boxLangHome, "../bin"), "BOXLANG_HOME");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the configured JVM home because it is an explicit local installation
 		// override.
 		if (configuredHome != null) {
 			File executableDirectory = isWindows() ? new File(configuredHome, "../bin")
 					: new File(configuredHome, "bin");
-			return findInstallation(executableDirectory, "boxlang.home JVM property");
+			installation = findInstallation(executableDirectory, "boxlang.home JVM property");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the JVM installer-home property because it explicitly identifies a
 		// local installation.
 		if (configuredInstallHome != null) {
-			return findInstallation(new File(configuredInstallHome, "bin"), "boxlang.install.home JVM property");
+			installation = findInstallation(new File(configuredInstallHome, "bin"), "boxlang.install.home JVM property");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the adjacent installer-home property because it configures this
 		// launcher installation.
 		if (adjacentInstallHome != null) {
-			return findInstallation(new File(adjacentInstallHome, "bin"), "boxlang.install.home adjacent property");
+			installation = findInstallation(new File(adjacentInstallHome, "bin"), "boxlang.install.home adjacent property");
+			if (installation != null) {
+				return installation;
+			}
 		}
 		// Check the default install locations before falling back to PATH. When no home is
 		// configured the installer writes the runtime to its default install home, and the PATH
@@ -549,8 +583,9 @@ public class CommandBoxCLIMain {
 	 */
 	private static List<File> getDefaultInstallHomes(File launcherDirectory) throws IOException {
 		List<File> installHomes = new ArrayList<File>();
-		// The same resolver the installer writes with, so install and detection cannot drift apart.
+		// Check both the configured installer destination and the platform default.
 		addIfAbsent(installHomes, resolveInstallerInstallHome(launcherDirectory));
+		addIfAbsent(installHomes, getDefaultInstallerInstallHome());
 		String userHome = System.getProperty("user.home");
 		if (userHome == null) {
 			return installHomes;

@@ -27,9 +27,12 @@ chmod 755 /usr/local/bin/box
 export BOXLANG_INSTALL_HOME=/tmp/boxlang-test-install
 rm -rf "$BOXLANG_INSTALL_HOME"
 echo "[alpine] Running real installer smoke test..."
-if ! /usr/local/bin/box -clidebug version; then
+if ! /usr/local/bin/box -clidebug version > /tmp/box-output 2>&1; then
+	cat /tmp/box-output
 	exit 1
 fi
+cat /tmp/box-output
+head -n1 /tmp/box-output | grep -Eq '^\[clidebug\] Bootstrap: Java CLI launcher \(CommandBoxCLIMain\) \| binary: .+ \| args: \[-clidebug, version\]$'
 test -x "$BOXLANG_INSTALL_HOME/bin/boxlang"
 echo "PASS: Alpine real installer"
 CONTAINER_SCRIPT

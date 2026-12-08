@@ -27,6 +27,11 @@ class {
 		// Note: args is unmodifiable, so we must use filter() instead of deleteAt()
 		if( args.find( "-clidebug" ) ) {
 			debug = true;
+			// The identity line wants the arguments as invoked, so print it before the
+			// bootstrap-only flags are stripped below
+			if( !calledByInstaller ) {
+				println( "[clidebug] Bootstrap: BoxLang CLI module (bx-cli ModuleConfig) | binary: " & resolveBootstrapBinary() & " | args: " & JSONSerialize( args ) );
+			}
 			args = args.filter( function( arg ) { return arg != "-clidebug"; } );
 		} else if( calledByInstaller ) {
 			debug = getSystemSetting( "cfml.cli.debug", "false" ) == "true";
@@ -56,7 +61,6 @@ class {
 			println( "[clidebug] BoxLang Home: " & boxRuntime.getRuntimeHome() );
 			println( "[clidebug] CommandBox Home: " & variables.settings.commandboxHome );
 			println( "[clidebug] Working Directory: " & workingDir );
-			println( "[clidebug] Arguments: " & JSONSerialize( args ) );
 		}
 
 		moduleRoot = getDirectoryFromPath( getCurrentTemplatePath() );
@@ -188,6 +192,33 @@ class {
 	 */
 	private function isInstallerBootstrap() {
 		return getSystemSetting( "COMMANDBOX_INSTALLER_BOOTSTRAP", "" ) == "true";
+	}
+
+	/**
+	 * The launcher or runtime that started this module.
+	 *
+	 * A module launcher records itself in BOXLANG_PROCESS_PATH and the Java bootstrap records its own
+	 * binary in BOX_PROCESS_PATH.  When neither was recorded, fall back to the JVM's own command line,
+	 * whose first token is the BoxLang runtime jar or main class, then to the class path the runtime
+	 * was started with.
+	 */
+	private function resolveBootstrapBinary() {
+		for( variableName in [ "BOXLANG_PROCESS_PATH", "BOX_PROCESS_PATH" ] ) {
+			var processPath = getSystemSetting( variableName, "" );
+			if( len( processPath ) ) {
+				return processPath;
+			}
+		}
+		// sun.java.command is "<runtime jar|main class> <arguments>"
+		var jvmCommand = getSystemSetting( "sun.java.command", "" );
+		if( len( jvmCommand ) ) {
+			return jvmCommand.listFirst( " " );
+		}
+		var classPath = getSystemSetting( "java.class.path", "" );
+		if( len( classPath ) ) {
+			return classPath;
+		}
+		return "unknown";
 	}
 
 	/**
