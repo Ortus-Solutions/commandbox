@@ -12,7 +12,7 @@ component {
 	function configure(){
 		logBox = {
 			// Define Appenders
-			appenders : { console : { class : "ConsoleAppender" } },
+			appenders : {},
 			// Root Logger
 			root      : { levelmax : "INFO", appenders : "*" }
 		};
