@@ -127,7 +127,7 @@ component accessors="true" singleton {
 			'trayicon' : d.trayicon ?: '',
 			// Duplicate so onServerStart interceptors don't actually change config settings via reference.
 			'trayOptions' : duplicate( d.trayOptions ?: [] ),
-			'trayEnable' : d.trayEnable ?: true,
+			'trayEnable' : d.trayEnable ?: nullValue(),
 			'dockEnable' : d.dockEnable ?: true,
 			'profile'	: d.profile ?: '',
 			'jvm' : {
@@ -681,7 +681,6 @@ component accessors="true" singleton {
 		}
 
 		serverInfo.maxRequests = serverJSON.web.maxRequests			?: defaults.web.maxRequests;
-		serverInfo.trayEnable	 	= serverProps.trayEnable		?: serverJSON.trayEnable			?: defaults.trayEnable;
 		serverInfo.dockEnable	 	= serverJSON.dockEnable			?: defaults.dockEnable;
 		serverInfo.heapSize 		= serverProps.heapSize 			?: serverJSON.JVM.heapSize			?: defaults.JVM.heapSize;
 		serverInfo.minHeapSize 		= serverProps.minHeapSize		?: serverJSON.JVM.minHeapSize		?: defaults.JVM.minHeapSize;
@@ -1085,6 +1084,8 @@ component accessors="true" singleton {
 
 		// This will get set into serverInfo on first install, taken from the box.json in the CFEngine
 		resolveRunwarJar( serverInfo );
+		serverInfo.trayEnable = serverProps.trayEnable ?: serverJSON.trayEnable ?: defaults.trayEnable
+			?: ( !fileSystemUtil.isMac() || serverInfo.isJakartaEE );
 
 		serverInfo.accessLogBaseName = 'access';
 		// This can't be done until the server homes are created above.
