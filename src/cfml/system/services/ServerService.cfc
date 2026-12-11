@@ -127,7 +127,7 @@ component accessors="true" singleton {
 			'trayicon' : d.trayicon ?: '',
 			// Duplicate so onServerStart interceptors don't actually change config settings via reference.
 			'trayOptions' : duplicate( d.trayOptions ?: [] ),
-			'trayEnable' : d.trayEnable ?: nullValue(),
+			'trayEnable' : d.trayEnable ?: true,
 			'dockEnable' : d.dockEnable ?: true,
 			'profile'	: d.profile ?: '',
 			'jvm' : {
@@ -681,6 +681,7 @@ component accessors="true" singleton {
 		}
 
 		serverInfo.maxRequests = serverJSON.web.maxRequests			?: defaults.web.maxRequests;
+		serverInfo.trayEnable	 	= serverProps.trayEnable		?: serverJSON.trayEnable			?: defaults.trayEnable;
 		serverInfo.dockEnable	 	= serverJSON.dockEnable			?: defaults.dockEnable;
 		serverInfo.heapSize 		= serverProps.heapSize 			?: serverJSON.JVM.heapSize			?: defaults.JVM.heapSize;
 		serverInfo.minHeapSize 		= serverProps.minHeapSize		?: serverJSON.JVM.minHeapSize		?: defaults.JVM.minHeapSize;
@@ -736,10 +737,6 @@ component accessors="true" singleton {
 
 		// Global defaults are always added on top of whatever is specified by the user or server.json
 		serverInfo.runwarJarPath	= serverProps.runwarJarPath		?: serverJSON.runwar.jarPath	?: defaults.runwar.jarPath;
-		// A Runwar jar the user configured is used as-is and never re-evaluated on later starts
-		serverInfo.runwarJarPathUserOverride = len( serverProps.runwarJarPath ?: '' )
-			|| len( serverJSON.runwar.jarPath ?: '' )
-			|| len( defaults.runwar.jarPath ?: '' );
 
 		// Global defaults are always added on top of whatever is specified by the user or server.json
 		serverInfo.runwarArgsArray = [];
@@ -1084,8 +1081,6 @@ component accessors="true" singleton {
 
 		// This will get set into serverInfo on first install, taken from the box.json in the CFEngine
 		resolveRunwarJar( serverInfo );
-		serverInfo.trayEnable = serverProps.trayEnable ?: serverJSON.trayEnable ?: defaults.trayEnable
-			?: ( !fileSystemUtil.isMac() || serverInfo.isJakartaEE );
 
 		serverInfo.accessLogBaseName = 'access';
 		// This can't be done until the server homes are created above.
@@ -1832,20 +1827,24 @@ component accessors="true" singleton {
 	}
 
 	function resolveRunwarJar( Struct serverInfo ) {
-		// A Runwar jar the user configured explicitly is always used as-is and never re-evaluated
-		if( serverInfo.runwarJarPathUserOverride
-			&& !isNull( serverInfo.runwarJarPath )
-			&& len( serverInfo.runwarJarPath )
-			&& fileExists( serverInfo.runwarJarPath ) ) {
-			return;
-		}
-
-		// Otherwise, the engine's own box.json saved into the server home as engine-box.json at install
-		// time tells us which Runwar flavor this engine needs.  When it's not there we fall through to
-		// the behavior we've always had.
+		// The engine's own box.json is saved into the server home as engine-box.json when the engine is
+		// installed.  Re-reading it on every start keeps the Servlet API namespace in sync with the engine
+		// instead of trusting the Runwar jar that was cached in servers.json the first time it started.
+		// Engines installed by an older CommandBox have no such file and fall back to the cached value.
 		var engineBoxJSON = getEngineBoxJSON( serverInfo );
 		if( !engineBoxJSON.isEmpty() ) {
-			serverInfo.isJakartaEE = engineBoxJSON.JakartaEE ?: false;
+			serverInfo.isJakartaEE = engineBoxJSON.JakartaEE ?: serverInfo.isJakartaEE;
+		}
+
+		// A cached Runwar jar is only re-used when it matches the Servlet API namespace this engine needs.
+		// A jar we didn't name ourselves was pointed at deliberately, so we leave those alone.
+		if( !isNull( serverInfo.runwarJarPath ) && len( serverInfo.runwarJarPath ) && fileExists( serverInfo.runwarJarPath ) ) {
+			var cachedJarName = getFileFromPath( serverInfo.runwarJarPath ).lcase();
+			var isManagedJar = cachedJarName.startsWith( 'runwar-jakarta-' ) || cachedJarName.startsWith( 'runwar-legacy-' );
+			if( !isManagedJar || cachedJarName.contains( 'jakarta' ) == serverInfo.isJakartaEE ) {
+				return;
+			}
+			consoleLogger.warn( "Ignoring cached Runwar jar [#getFileFromPath( serverInfo.runwarJarPath )#] since it doesn't match #serverInfo.engineName#@#serverInfo.engineVersion#." );
 		}
 
 		if( serverInfo.isJakartaEE ) {
@@ -1882,28 +1881,6 @@ component accessors="true" singleton {
 		consoleLogger.info( "Overriding serverInfo.runwarJarPath to [#runwarJarLocal#]" );
 
 		serverInfo.runwarJarPath = runwarJarLocal;
-	}
-
-	/**
-	 * Reads the engine's own box.json that was saved into the server home when the engine was installed.
-	 * Returns an empty struct for engines installed before this file existed, or for non-engine (WAR) servers.
-	 */
-	private struct function getEngineBoxJSON( required Struct serverInfo ) {
-		if( !len( serverInfo.serverHomeDirectory ?: '' ) ) {
-			return {};
-		}
-		var descriptorPath = serverInfo.serverHomeDirectory & '/engine-box.json';
-		if( !fileExists( descriptorPath ) ) {
-			return {};
-		}
-		var fileContents = fileRead( descriptorPath );
-		if( isJSON( fileContents ) ) {
-			var descriptor = deserializeJSON( fileContents );
-			if( !isNull( descriptor ) && isStruct( descriptor ) ) {
-				return descriptor;
-			}
-		}
-		return {};
 	}
 
 	/**
@@ -3700,7 +3677,6 @@ component accessors="true" singleton {
 			'useProxyForwardedIP'	: false,
 			'webRules'				: [],
 			'runwarJarPath'			: '',
-			'runwarJarPathUserOverride' : false,
 			'multiContext'			: false,
 			'ModCFMLSharedKey'		: '',
 			'ModCFMLEnable'			: '',
