@@ -42,7 +42,8 @@ public class CommandBoxCLIMain {
 	private static final String BOXLANG_HOME_ENVIRONMENT = "BOXLANG_HOME";
 	private static final String BOXLANG_INSTALL_HOME_ENVIRONMENT = "BOXLANG_INSTALL_HOME";
 	private static final String BVM_HOME_ENVIRONMENT = "BVM_HOME";
-	private static final String BOX_PROCESS_PATH_ENVIRONMENT = "BOX_PROCESS_PATH";
+	private static final String BOXLANG_PROCESS_PATH_ENVIRONMENT = "BOXLANG_PROCESS_PATH";
+	private static final String LEGACY_BOX_PROCESS_PATH_ENVIRONMENT = "BOX_PROCESS_PATH";
 	private static final String CLI_PROCESS_PATH_PROPERTY = "cfml.cli.processPath";
 	private static final int SHUTDOWN_CHECK_MILLIS = 100;
 	private static final int MAX_SHUTDOWN_CHECKS = 100;
@@ -50,8 +51,8 @@ public class CommandBoxCLIMain {
 
 	/**
 	 * Records the binary this process was started by, so anything that needs to launch CommandBox
-	 * again - a service, a spawned process - can use the exact same binary.  The environment variable
-	 * is what the shell wrappers export; a native launcher can't add to its own environment, so the
+	 * again - a service, a spawned process - can use the exact same binary.  BOXLANG_PROCESS_PATH is
+	 * what the shell wrappers export; a native launcher can't add to its own environment, so the
 	 * path it was started from (`java.class.path` is the launcher itself) is published as the system
 	 * property counterpart.  Started as `java -jar box.jar` neither is available and nothing is set.
 	 */
@@ -69,7 +70,11 @@ public class CommandBoxCLIMain {
 			System.setProperty(CLI_PROCESS_PATH_PROPERTY, classPath);
 			return;
 		}
-		String envPath = System.getenv(BOX_PROCESS_PATH_ENVIRONMENT);
+		String envPath = System.getenv(BOXLANG_PROCESS_PATH_ENVIRONMENT);
+		if (envPath == null || envPath.length() == 0) {
+			// Launchers installed before BL-2807 recorded the path in the legacy variable
+			envPath = System.getenv(LEGACY_BOX_PROCESS_PATH_ENVIRONMENT);
+		}
 		if (envPath != null && envPath.length() > 0) {
 			System.setProperty(CLI_PROCESS_PATH_PROPERTY, envPath);
 		}

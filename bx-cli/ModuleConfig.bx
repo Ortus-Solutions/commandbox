@@ -197,10 +197,10 @@ class {
 	/**
 	 * The launcher or runtime that started this module.
 	 *
-	 * A module launcher records itself in BOXLANG_PROCESS_PATH and the Java bootstrap records its own
-	 * binary in BOX_PROCESS_PATH.  When neither was recorded, fall back to the JVM's own command line,
-	 * whose first token is the BoxLang runtime jar or main class, then to the class path the runtime
-	 * was started with.
+	 * A module launcher records itself in BOXLANG_PROCESS_PATH.  Launchers installed before BL-2807
+	 * used BOX_PROCESS_PATH, so that name is still honored as a fallback.  When neither was recorded,
+	 * fall back to the JVM's own command line, whose first token is the BoxLang runtime jar or main
+	 * class, then to the class path the runtime was started with.
 	 */
 	private function resolveBootstrapBinary() {
 		for( variableName in [ "BOXLANG_PROCESS_PATH", "BOX_PROCESS_PATH" ] ) {
