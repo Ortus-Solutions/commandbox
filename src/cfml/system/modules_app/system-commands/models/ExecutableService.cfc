@@ -45,10 +45,10 @@ component singleton accessors="true" {
 	/**
 	 * Create an executable that runs a BoxLang module, like `boxlang module:cli`.
 	 *
-	 * The boxlang binary is expanded to a full path based on the running process, so the
-	 * generated executable keeps working when boxlang is not on the caller's PATH. This
-	 * mirrors the launchers the BoxLang quick installers create from a module's
-	 * boxlang.executable setting.
+	 * The generated launcher prefers BOXLANG_INSTALL_HOME at run time and otherwise uses the
+	 * absolute boxlang path resolved now, so the executable keeps working when boxlang is not
+	 * on the caller's PATH. This mirrors the launchers the BoxLang quick installers create
+	 * from a module's boxlang.executable setting.
 	 *
 	 * @alias The name of the executable to create
 	 * @moduleName The BoxLang module the executable runs
@@ -57,7 +57,15 @@ component singleton accessors="true" {
 		required string alias,
 		required string moduleName
 		) {
-			return createAlias( alias, '"' & getBoxLangBinary() & '" module:' & trim( moduleName ) );
+			var scriptLocation = binDirectory & "/" & trim( alias ) & getOSSpecificScriptExtension();
+			fileWrite( scriptLocation, getModuleScriptContent( trim( moduleName ) ) );
+
+			// Make executable on non-Windows systems
+			if ( !fileSystemUtil.isWindows() ) {
+				fileSetAccessMode( scriptLocation, 755 );
+			}
+
+			return scriptLocation;
 	}
 
 	/**
@@ -137,15 +145,21 @@ component singleton accessors="true" {
 	/**
 	 * Get the full path to the "boxlang" binary.
 	 *
-	 * Resolution order matches the BoxLang quick installers: an explicit BOXLANG_BINARY
-	 * override, then a boxlang launcher sitting next to the resolved box binary, then the
-	 * PATH. When nothing is found, a bare "boxlang" is returned so the executable still
-	 * works for callers that do have it on their PATH.
+	 * Resolution order matches the BoxLang quick installers: an explicit BOXLANG_INSTALL_HOME,
+	 * then a boxlang launcher sitting next to the resolved box binary, then the PATH. When
+	 * nothing is found, a bare "boxlang" is returned so the executable still works for callers
+	 * that do have it on their PATH.
 	 **/
 	string function getBoxLangBinary() {
-		var override = systemSettings.getEnv( 'BOXLANG_BINARY', '' );
-		if( isSimpleValue( override ) && len( trim( override ) ) ) {
-			return trim( override );
+		// An explicit installation home names the launcher directly
+		var installHome = systemSettings.getEnv( 'BOXLANG_INSTALL_HOME', '' );
+		if( isSimpleValue( installHome ) && len( trim( installHome ) ) ) {
+			for( var installName in getBinaryNames( 'boxlang' ) ) {
+				var installed = trim( installHome ) & "/bin/" & installName;
+				if( fileExists( installed ) ) {
+					return installed;
+				}
+			}
 		}
 
 		// The box launcher usually lives beside the boxlang launcher
@@ -243,6 +257,52 @@ component singleton accessors="true" {
 				"export BOXLANG_PROCESS_PATH" & chr( 10 ) &
 				"exec " & command & ' "$@"';
 		}
+	}
+
+	/**
+	 * Get the launcher content for a module executable.
+	 *
+	 * The launcher records its own path in BOXLANG_PROCESS_PATH, then runs the module with the
+	 * boxlang binary resolved at run time from BOXLANG_INSTALL_HOME, falling back to the path
+	 * pinned here, and finally to a bare "boxlang" when nothing could be resolved.
+	 *
+	 * @moduleName The BoxLang module the launcher runs
+	 **/
+	private function getModuleScriptContent( required string moduleName ) {
+		var boxLangBinary = getBoxLangBinary();
+		var module        = trim( arguments.moduleName );
+
+		if ( fileSystemUtil.isWindows() ) {
+			// @ suppresses echo, %* passes all arguments
+			return '@if not defined BOXLANG_PROCESS_PATH set "BOXLANG_PROCESS_PATH=%~f0"' & chr( 13 ) & chr( 10 ) &
+				'@set "BOXLANG_EXEC=' & boxLangBinary & '"' & chr( 13 ) & chr( 10 ) &
+				'@if exist "%BOXLANG_INSTALL_HOME%\bin\boxlang.bat" set "BOXLANG_EXEC=%BOXLANG_INSTALL_HOME%\bin\boxlang.bat"' & chr( 13 ) & chr( 10 ) &
+				'@"%BOXLANG_EXEC%" module:' & module & ' %*';
+		}
+
+		// Unix shell script (Mac and Linux)
+		// #!/bin/sh - POSIX shell for maximum portability (works on bash, zsh, dash, etc.)
+		// exec - Replaces shell process with command (cleaner signal handling, no "shell" parent)
+		// "$@" - Passes all arguments to the command (properly quoted)
+		// POSIX-only builtins and expansions so this runs on dash, ash/busybox (Alpine), etc.
+		return "##!/bin/sh" & chr( 10 ) &
+			'if [ -z "${BOXLANG_PROCESS_PATH:-}" ]; then' & chr( 10 ) &
+			'	BOXLANG_PROCESS_PATH="$0"' & chr( 10 ) &
+			'	case "$BOXLANG_PROCESS_PATH" in' & chr( 10 ) &
+			"		*/*) ;;" & chr( 10 ) &
+			'		*) BOXLANG_PROCESS_PATH="$(command -v -- "$BOXLANG_PROCESS_PATH" 2>/dev/null || printf %s "$BOXLANG_PROCESS_PATH")" ;;' & chr( 10 ) &
+			"	esac" & chr( 10 ) &
+			'	case "$BOXLANG_PROCESS_PATH" in' & chr( 10 ) &
+			'		*/*) BOXLANG_PROCESS_PATH="$(CDPATH= cd -P "${BOXLANG_PROCESS_PATH%/*}" && pwd -P)/${BOXLANG_PROCESS_PATH####*/}" ;;' & chr( 10 ) &
+			"	esac" & chr( 10 ) &
+			"fi" & chr( 10 ) &
+			"export BOXLANG_PROCESS_PATH" & chr( 10 ) &
+			'## An explicit installation home wins over the path pinned when this launcher was created' & chr( 10 ) &
+			'BOXLANG_EXEC="' & boxLangBinary & '"' & chr( 10 ) &
+			'if [ -x "${BOXLANG_INSTALL_HOME:-}/bin/boxlang" ]; then' & chr( 10 ) &
+			'	BOXLANG_EXEC="${BOXLANG_INSTALL_HOME}/bin/boxlang"' & chr( 10 ) &
+			"fi" & chr( 10 ) &
+			'exec "$BOXLANG_EXEC" module:' & module & ' "$@"';
 	}
 
 	/**

@@ -43,7 +43,6 @@ public class CommandBoxCLIMain {
 	private static final String BOXLANG_INSTALL_HOME_ENVIRONMENT = "BOXLANG_INSTALL_HOME";
 	private static final String BVM_HOME_ENVIRONMENT = "BVM_HOME";
 	private static final String BOXLANG_PROCESS_PATH_ENVIRONMENT = "BOXLANG_PROCESS_PATH";
-	private static final String LEGACY_BOX_PROCESS_PATH_ENVIRONMENT = "BOX_PROCESS_PATH";
 	private static final String CLI_PROCESS_PATH_PROPERTY = "cfml.cli.processPath";
 	private static final int SHUTDOWN_CHECK_MILLIS = 100;
 	private static final int MAX_SHUTDOWN_CHECKS = 100;
@@ -71,10 +70,6 @@ public class CommandBoxCLIMain {
 			return;
 		}
 		String envPath = System.getenv(BOXLANG_PROCESS_PATH_ENVIRONMENT);
-		if (envPath == null || envPath.length() == 0) {
-			// Launchers installed before BL-2807 recorded the path in the legacy variable
-			envPath = System.getenv(LEGACY_BOX_PROCESS_PATH_ENVIRONMENT);
-		}
 		if (envPath != null && envPath.length() > 0) {
 			System.setProperty(CLI_PROCESS_PATH_PROPERTY, envPath);
 		}

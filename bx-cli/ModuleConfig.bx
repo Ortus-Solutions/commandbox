@@ -197,17 +197,14 @@ class {
 	/**
 	 * The launcher or runtime that started this module.
 	 *
-	 * A module launcher records itself in BOXLANG_PROCESS_PATH.  Launchers installed before BL-2807
-	 * used BOX_PROCESS_PATH, so that name is still honored as a fallback.  When neither was recorded,
-	 * fall back to the JVM's own command line, whose first token is the BoxLang runtime jar or main
+	 * A module launcher records itself in BOXLANG_PROCESS_PATH.  When that was not recorded, fall
+	 * back to the JVM's own command line, whose first token is the BoxLang runtime jar or main
 	 * class, then to the class path the runtime was started with.
 	 */
 	private function resolveBootstrapBinary() {
-		for( variableName in [ "BOXLANG_PROCESS_PATH", "BOX_PROCESS_PATH" ] ) {
-			var processPath = getSystemSetting( variableName, "" );
-			if( len( processPath ) ) {
-				return processPath;
-			}
+		var processPath = getSystemSetting( "BOXLANG_PROCESS_PATH", "" );
+		if( len( processPath ) ) {
+			return processPath;
 		}
 		// sun.java.command is "<runtime jar|main class> <arguments>"
 		var jvmCommand = getSystemSetting( "sun.java.command", "" );
