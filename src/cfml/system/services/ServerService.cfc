@@ -1857,7 +1857,7 @@ component accessors="true" singleton {
 
 		} else {
 			// Ensure Runwar 5.x with javax namespace
-			var runwarVersion = '5.2.8';
+			var runwarVersion = '5.2.9';
 			var runwarJarURL         = "https://s3.amazonaws.com/downloads.ortussolutions.com/cfmlprojects/runwar/legacy-#runwarVersion#/runwar-legacy-#runwarVersion#.jar";
 			var runwarJarLocal       = expandPath( "/commandbox/libExt/runwar-legacy-#runwarVersion#.jar" );
 			var runwarJarFolderLocal = getDirectoryFromPath( runwarJarLocal );
@@ -1881,6 +1881,28 @@ component accessors="true" singleton {
 		consoleLogger.info( "Overriding serverInfo.runwarJarPath to [#runwarJarLocal#]" );
 
 		serverInfo.runwarJarPath = runwarJarLocal;
+	}
+
+	/**
+	 * Reads the engine's own box.json that was saved into the server home when the engine was installed.
+	 * Returns an empty struct for engines installed before this file existed, or for non-engine (WAR) servers.
+	 */
+	private struct function getEngineBoxJSON( required Struct serverInfo ) {
+		if( !len( serverInfo.serverHomeDirectory ?: '' ) ) {
+			return {};
+		}
+		var descriptorPath = serverInfo.serverHomeDirectory & '/engine-box.json';
+		if( !fileExists( descriptorPath ) ) {
+			return {};
+		}
+		var fileContents = fileRead( descriptorPath );
+		if( isJSON( fileContents ) ) {
+			var descriptor = deserializeJSON( fileContents );
+			if( !isNull( descriptor ) && isStruct( descriptor ) ) {
+				return descriptor;
+			}
+		}
+		return {};
 	}
 
 	/**
