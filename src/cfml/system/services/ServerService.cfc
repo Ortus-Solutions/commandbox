@@ -1850,14 +1850,14 @@ component accessors="true" singleton {
 		if( serverInfo.isJakartaEE ) {
 			consoleLogger.warn( "Runwar 6.x with Jakarta support is required for #serverInfo.engineName#@#serverInfo.engineVersion#." );
 			// Ensure Runwar 6.x with Jakarta support
-			var runwarJakartaVersion = '6.2.2';
+			var runwarJakartaVersion = '6.2.3';
 			var runwarJarURL         = "https://s3.amazonaws.com/downloads.ortussolutions.com/cfmlprojects/runwar/#runwarJakartaVersion#/runwar-#runwarJakartaVersion#.jar";
 			var runwarJarLocal       = expandPath( "/commandbox/libExt/runwar-jakarta-#runwarJakartaVersion#.jar" );
 			var runwarJarFolderLocal = getDirectoryFromPath( runwarJarLocal );
 
 		} else {
 			// Ensure Runwar 5.x with javax namespace
-			var runwarVersion = '5.2.9';
+			var runwarVersion = '5.2.10';
 			var runwarJarURL         = "https://s3.amazonaws.com/downloads.ortussolutions.com/cfmlprojects/runwar/legacy-#runwarVersion#/runwar-legacy-#runwarVersion#.jar";
 			var runwarJarLocal       = expandPath( "/commandbox/libExt/runwar-legacy-#runwarVersion#.jar" );
 			var runwarJarFolderLocal = getDirectoryFromPath( runwarJarLocal );
